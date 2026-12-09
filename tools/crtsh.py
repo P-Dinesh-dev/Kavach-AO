@@ -40,13 +40,20 @@ def parse_rows(rows: list, domain: str) -> list[CertName]:
 
 async def cert_names(domain: str) -> list[CertName]:
     """Names seen in certificates issued for *.domain. [] on failure (the error is logged)."""
+    names, _error = await cert_names_checked(domain)
+    return names
+
+
+async def cert_names_checked(domain: str) -> tuple[list[CertName], str | None]:
+    """Like cert_names, but also says whether the lookup failed, so callers never mistake an
+    unavailable crt.sh for "no names" (a failed check is not a clean result)."""
     name = host_of(domain).lstrip("*.") or domain.strip().lower().lstrip("*.")
     if not name:
-        return []
+        return [], "no domain"
     path = cache_file("crtsh", name)
     cached = cache_read(path, CACHE_MAX_AGE_S)
     if isinstance(cached, list):
-        return [CertName(**row) for row in cached]
+        return [CertName(**row) for row in cached], None
     resp, error = await get_retrying(
         CRT_URL,
         params={"q": f"%.{name}", "output": "json"},
@@ -55,7 +62,7 @@ async def cert_names(domain: str) -> list[CertName]:
     )
     if error or resp is None:
         log.warning("crt.sh lookup failed for %s: %s", name, error)
-        return []
+        return [], str(error or "no response")
     text = resp.text.strip()
     if not text:
         rows: list = []
@@ -64,9 +71,9 @@ async def cert_names(domain: str) -> list[CertName]:
             rows = resp.json()
         except ValueError:
             log.warning("crt.sh returned non-JSON for %s", name)
-            return []
+            return [], "crt.sh returned non-JSON"
     if not isinstance(rows, list):
-        return []
+        return [], "crt.sh returned an unexpected shape"
     names = parse_rows(rows, name)
     cache_write(path, [n.model_dump() for n in names])
-    return names
+    return names, None

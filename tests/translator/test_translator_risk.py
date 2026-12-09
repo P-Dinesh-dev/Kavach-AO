@@ -116,3 +116,25 @@ def test_verdict_keeps_findings_and_has_a_headline():
     assert v.target == "https://x.gov.in"
     assert "x.gov.in" in v.headline
     assert v.headline.endswith(".") and "\n" not in v.headline  # one plain sentence
+
+
+def test_librarian_per_page_live_flag_counts_as_confirmation():
+    from agents.core import Finding
+    from agents.translator.risk import risk_score
+
+    cham = Finding(agent="chameleon", kind="injected_spam", severity=82, summary="spam")
+    lib = Finding(agent="librarian", kind="indexed_spam", severity=68, summary="indexed",
+                  data={"pages": [{"url": "https://x.edu.in/fee.php", "live": True}]})
+    v = risk_score("x.edu.in", [cham, lib])
+    assert v.level == "red" and v.risk_score == 87  # 82 + 5 for a second independent agent
+
+
+def test_weak_only_amber_does_not_claim_hacking():
+    from agents.core import Finding
+    from agents.translator.risk import risk_score
+
+    v = risk_score("uni.ac.in", [
+        Finding(agent="locksmith", kind="outdated_software", severity=70, summary="old wp"),
+        Finding(agent="chameleon", kind="clean", severity=0, summary="clean"),
+    ])
+    assert v.level == "amber" and "No hacked content" in v.headline

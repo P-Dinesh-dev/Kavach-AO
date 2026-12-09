@@ -21,7 +21,24 @@ _VERSION_FILES: dict[str, tuple[str, re.Pattern[str]]] = {
     "joomla": ("/CHANGELOG.txt", re.compile(r"Joomla!?\s+(\d+(?:\.\d+)+)", re.I)),
     "drupal": ("/CHANGELOG.txt", re.compile(r"Drupal\s+(\d+(?:\.\d+)+)", re.I)),
 }
-_VER_PARAM = re.compile(r"\?ver=(\d+(?:\.\d+)+)")
+# Only core assets carry the CMS's own version; plugin/theme assets carry their own numbers.
+_CORE_VER_PARAM: dict[str, re.Pattern[str]] = {
+    "wordpress": re.compile(r"/wp-includes/[^\"'\s?]+\?ver=(\d+(?:\.\d+)+)", re.I),
+}
+# Highest plausible major version per CMS; anything above is a misread (e.g. a plugin version).
+_MAX_MAJOR = {"wordpress": 9, "joomla": 7, "drupal": 13}
+
+
+def _plausible(cms: str | None, version: str | None) -> bool:
+    if not cms or not version:
+        return False
+    try:
+        major = int(version.split(".")[0])
+    except ValueError:
+        return False
+    return 1 <= major <= _MAX_MAJOR.get(cms, 99)
+
+
 _NUMBER = re.compile(r"(\d+(?:\.\d+)+)")
 
 
@@ -61,7 +78,7 @@ async def fingerprint(url: str) -> Fingerprint:
             if cms in lowered:
                 fp.cms = cms
                 version = _NUMBER.search(fp.generator)
-                fp.cms_version = version.group(1) if version else None
+                fp.cms_version = version.group(1) if version and _plausible(cms, version.group(1)) else None
                 break
 
     if fp.cms is None and html:
@@ -75,17 +92,26 @@ async def fingerprint(url: str) -> Fingerprint:
         fp.signals.append("laravel_session cookie")
 
     if fp.cms and fp.cms_version is None:
-        if html:
-            ver = _VER_PARAM.search(html)
-            if ver:
-                fp.cms_version = ver.group(1)
-                fp.signals.append(f"asset version parameter: {fp.cms_version}")
+        core = _CORE_VER_PARAM.get(fp.cms)
+        if html and core is not None:
+            from collections import Counter
+
+            # Bundled third-party libraries (jQuery, polyfills) inside wp-includes carry their own versions.
+            votes = Counter(
+                m.group(1) for m in core.finditer(html)
+                if not re.search(r"/js/(jquery|dist/vendor|underscore|backbone|tinymce|plupload|mediaelement)",
+                                 m.group(0), re.I)
+                and _plausible(fp.cms, m.group(1))
+            )
+            if votes:
+                fp.cms_version = votes.most_common(1)[0][0]
+                fp.signals.append(f"core asset version parameter: {fp.cms_version} ({votes[fp.cms_version]} assets)")
         if fp.cms_version is None and fp.cms in _VERSION_FILES:
             path, pattern = _VERSION_FILES[fp.cms]
             probe = await fetch(_origin(res.final_url or url) + path, "desktop")
             if probe.status == 200 and probe.html:
                 match = pattern.search(probe.html)
-                if match:
+                if match and _plausible(fp.cms, match.group(1)):
                     fp.cms_version = match.group(1)
                     fp.signals.append(f"version from {path}")
     return fp

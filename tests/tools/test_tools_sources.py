@@ -229,3 +229,38 @@ async def test_cc_search_returns_empty_when_index_is_unreachable():
     with respx.mock(assert_all_mocked=True) as rx:
         rx.get("https://index.commoncrawl.org/collinfo.json").mock(return_value=httpx.Response(503))
         assert await cc_search("*.gov.in/*") == []
+
+
+async def test_fingerprint_ignores_plugin_asset_versions():
+    """Real false alarm (iisc.ac.in): a plugin's ?ver=3.113.1 was read as the WordPress core version."""
+    html = (
+        '<html><head><link href="/wp-content/plugins/elementor/a.css?ver=3.113.1">'
+        '<script src="/wp-includes/js/jquery/jquery.min.js?ver=3.7.1"></script>'
+        '<link href="/wp-includes/css/dist/block-library/style.min.css?ver=6.5.2">'
+        '<script src="/wp-includes/js/wp-emoji-release.min.js?ver=6.5.2"></script></head><body></body></html>'
+    )
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as rx:
+        rx.get("https://uni.ac.in/").mock(return_value=httpx.Response(200, text=html, headers=HTML))
+        rx.get("https://uni.ac.in/readme.html").mock(return_value=httpx.Response(404, text="", headers=HTML))
+        fp = await fingerprint("https://uni.ac.in/")
+    assert fp.cms == "wordpress"
+    assert fp.cms_version == "6.5.2"  # core assets; not the plugin's 3.113.1 nor bundled jQuery's 3.7.1
+
+
+async def test_fingerprint_rejects_implausible_version():
+    html = '<html><head><meta name="generator" content="WordPress 3113.1"></head></html>'
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as rx:
+        rx.get("https://uni.ac.in/").mock(return_value=httpx.Response(200, text=html, headers=HTML))
+        rx.get("https://uni.ac.in/readme.html").mock(return_value=httpx.Response(404, text="", headers=HTML))
+        fp = await fingerprint("https://uni.ac.in/")
+    assert fp.cms == "wordpress" and fp.cms_version is None
+
+
+async def test_fingerprint_bundled_jquery_alone_gives_no_version():
+    """Second real misread (iisc.ac.in): wp-includes/js/jquery/...?ver=3.7.1 is jQuery's version."""
+    html = '<html><head><script src="/wp-includes/js/jquery/jquery.min.js?ver=3.7.1"></script></head></html>'
+    with respx.mock(assert_all_mocked=True) as rx:
+        rx.get("https://uni.ac.in/").mock(return_value=httpx.Response(200, text=html, headers=HTML))
+        rx.get("https://uni.ac.in/readme.html").mock(return_value=httpx.Response(404, text="", headers=HTML))
+        fp = await fingerprint("https://uni.ac.in/")
+    assert fp.cms == "wordpress" and fp.cms_version is None

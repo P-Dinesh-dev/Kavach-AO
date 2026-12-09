@@ -249,6 +249,12 @@ def decide(ai: CloakingVerdict | None, rules: RuleVerdict) -> Decision:
         )
     if ai.kind == "clean":
         return Decision("clean", ai.confidence, ai.explanation or rules.explanation, ai.key_evidence, "ai")
+    if ai.kind == "unsure" and not rules.has_signal:
+        return Decision(
+            "clean", rules.confidence, rules.explanation, [], "rules",
+            note=f"AI judge was unsure ({ai.explanation[:160]}), but no spam term, hidden block or redirect "
+            "was seen in any view; reported clean.",
+        )
     if ai.kind in SPAM_KINDS and not rules.has_signal:
         return Decision(
             "unsure", ai.confidence, ai.explanation, ai.key_evidence, "ai",
@@ -481,7 +487,16 @@ class ChameleonAgent(BaseAgent):
                 data=data,
             )
 
-        if decision.kind == "clean":
+        blocked = [LABELS[p] for p, v in views.items() if v.status in (401, 403, 429)]
+        if blocked:
+            data["blocked_views"] = blocked
+        if decision.kind == "clean" and blocked:
+            summary = (
+                f"No cloaking, injected spam or hijacking found on {host}. The site refused the "
+                f"{' and '.join(blocked)} view (HTTP {views[[p for p in views if LABELS[p] in blocked][0]].status}), "
+                "so spam shown only to that visitor type could not be checked."
+            )
+        elif decision.kind == "clean":
             summary = f"No cloaking, injected spam or hijacking found on {host} (3 of 3 visitor views checked)."
         elif decision.kind == "cloaking":
             summary = f"Googlebot is shown spam on {host} that normal visitors do not see (cloaking)."

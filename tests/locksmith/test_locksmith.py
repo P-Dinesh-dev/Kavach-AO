@@ -36,6 +36,11 @@ class World:
         async def cert_names(domain):
             return [CertName(name=n) for n in self.names]
 
+        async def cert_names_checked(domain):
+            if getattr(self, "crt_error", None):
+                return [], self.crt_error
+            return await cert_names(domain), None
+
         async def resolve_many(names, concurrency=10):
             return [self.dns.get(n, DnsInfo(name=n, a=["192.0.2.1"])) for n in names]
 
@@ -54,6 +59,7 @@ class World:
             return self.fp
 
         monkeypatch.setattr("tools.crtsh.cert_names", cert_names)
+        monkeypatch.setattr("tools.crtsh.cert_names_checked", cert_names_checked)
         monkeypatch.setattr("tools.dns.resolve_many", resolve_many)
         monkeypatch.setattr("tools.http.fetch", fetch)
         monkeypatch.setattr("tools.fingerprint.fingerprint", fingerprint)
@@ -233,3 +239,13 @@ async def test_nothing_found_is_clean(tmp_path, monkeypatch):
     findings = await make_agent(tmp_path).run(DOMAIN, null_emitter())
     assert kinds(findings) == ["clean"]
     assert findings[0].severity == 0
+
+
+async def test_crtsh_outage_is_retry_later_not_clean(tmp_path, monkeypatch):
+    """Real case (iisc.ac.in): crt.sh answered HTTP 502. An unchecked source must not become "clean"."""
+    world = World()
+    world.crt_error = "HTTP 502"
+    world.install(monkeypatch)
+    findings = await make_agent(tmp_path).run(DOMAIN, null_emitter())
+    assert kinds(findings) == ["retry_later"]
+    assert "certificate logs" in findings[0].summary

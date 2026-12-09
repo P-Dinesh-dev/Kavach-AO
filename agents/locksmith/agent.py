@@ -49,6 +49,7 @@ class _Signals:
     old_software: outdated.OutdatedHit | None = None
     header_gaps: list[str] = field(default_factory=list)  # data only, never a finding
     server: str | None = None
+    unchecked: list[str] = field(default_factory=list)  # checks that failed: never report clean
 
     def has_signal(self) -> bool:
         return bool(self.flagged or self.dangling or self.old_software)
@@ -136,7 +137,10 @@ class LocksmithAgent(BaseAgent):
 
         # 1. Certificate logs: gambling-style names under the domain.
         await self.step(emit, f"Reading public certificate logs for {domain}", domain=domain)
-        certs = await crtsh.cert_names(domain)
+        certs, crt_error = await crtsh.cert_names_checked(domain)
+        if crt_error:
+            sig.unchecked.append("certificate logs (crt.sh)")
+            await self.step(emit, f"Certificate logs unavailable ({crt_error[:60]}); subdomain check incomplete")
         names = sorted({_clean_name(c.name) for c in certs if c.name} - {""})
         names = [n for n in names if n == domain or n.endswith("." + domain)]
         for n in names:
@@ -236,6 +240,19 @@ class LocksmithAgent(BaseAgent):
                         url=url,
                     )
                 ]
+            if sig.unchecked:
+                findings.append(
+                    Finding(
+                        agent=self.name,
+                        kind="retry_later",
+                        severity=0,
+                        summary=f"Nothing found for {domain}, but {', '.join(sig.unchecked)} could not be checked; "
+                        "retry later (not clean).",
+                        url=url,
+                        data={"unchecked": sig.unchecked, "header_gaps": sig.header_gaps, "server": sig.server},
+                    )
+                )
+                return findings
             findings.append(
                 Finding(
                     agent=self.name,

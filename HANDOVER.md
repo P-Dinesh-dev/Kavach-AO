@@ -1,18 +1,41 @@
 # Kavach — Setup Handover
 
-**Setup session:** 6–9 December 2026
-**Status:** All prerequisites are ready. **The build has not started.** Phase 1 begins in a new session.
+**Setup session:** 6–9 December 2026 · **Build session:** 9–10 December 2026
+**Status:** Phases 1–2 built and verified end to end; most of Phases 3–5 built. See §0 for what works and what is missing.
 **Plan document:** `C:\Users\Master Dragoo\Downloads\Kavach Software Plan.md` (Dec 5, 2026)
 
 > This file contains no secrets. All keys and passwords live only in `.env`, which is git-ignored and never committed.
 
 ---
 
-## 1. How to start the build session
+## 0. Build status (10 Dec 2026)
 
-1. Turn on the friend's laptop (`mokshith-pc`), log in, and open **Docker Desktop**.
+**Verified for real, not just unit tests:**
+- 353 offline tests pass (`scripts/py -m pytest -q`); ruff clean.
+- Lab scan from the dashboard: Chameleon drove a **headed Chromium on the friend's laptop**, shown live in the Agent theatre through noVNC; all three planted behaviours found (cloaking 95, phone redirect hijack 85, hidden spam 90) → RED 95. "Three truths" screenshots, HTML report, STIX bundle, CERT-In evidence pack (draft email, not sent), replay file and Postgres rows all produced.
+- Real sites: `kbpcoes.edu.in/amp/` (field research, hacked) → **RED** (injected spam live + 4 live spam pages in Google's index, e.g. `fee_structure.php` titled "Slot Gacor 4D…"). `iisc.ac.in` (clean) → **GREEN**, with the caveat that its firewall blocks the Googlebot view.
+- Models: Groq gpt-oss-20b/120b and Gemini 3.5 Flash answer; OpenRouter fallbacks are NVIDIA Nemotron free models (Gemma free was rate-limited upstream).
+
+**False alarms found on real sites and fixed:** plugin/jQuery asset versions misread as the WordPress version; crt.sh outage reported as clean (now `retry_later`); firewall-blocked Googlebot view turned into "possible spam"; weak-only amber worded as "signs of hacking"; Librarian's live pages not counted by the risk score.
+
+| Phase | Built | Not built yet |
+|---|---|---|
+| 1 Foundation | Repo, `Finding` contract, orchestrator (LangGraph), WebSocket stream, replay, Supabase schema, live desktops + lab, CI workflow, Chameleon | `docker compose` not run (no compose plugin on this PC; containers started with `docker run`); CI never run on GitHub (nothing pushed) |
+| 2 Core agents + screens | Hunter (6 sources, day-one validation, pivots), Librarian, Locksmith, Translator (EN + Telugu, HTML; PDF in the Docker image only), Hunt / Scan / Theatre / Three truths / Verdict / Watchlist / Replay pages (basic UI) | Custom UI (user will send); MapLibre map; Motion animations; React Flow agent graph |
+| 3 Proof | Evals dataset (19 items) + runner, evidence pack + CERT-In draft | Continuous hunting to 3–4 confirmed sites; reporting to CERT-In (user sends); larger labelled set |
+| 4 Advanced | Twin Hunter, Campaign Analyst (pgvector clustering + infra graph), classifier pipeline (TF-IDF + LR, synthetic seed data) | Multi-region scanner (needs a second region); separate Victim Simulator (Chameleon's phone profile covers the basics); ONNX export |
+| 5 Platform | MCP server, STIX 2.1 export, Telegram alerts (needs token), watchlist re-check scheduler (asyncio) | Temporal, Go fetcher, data-sovereignty vLLM, citizen link-check page/bot, browser extension, public health dashboard page (`/api/stats` exists) |
+| 6 Users | — | — |
+
+**How to run:** see `README.md`. Short version: `bash scripts/tunnel.sh`, then start `api` (port **8001**) and `web` (port 3000) from `.claude/launch.json`, or use the CLI (`scripts/py -m apps.api.kavach_api.cli scan <target>`).
+
+---
+
+## 1. How to start the next session
+
+1. Turn on the friend's laptop (`mokshith-pc`), log in, and open **Docker Desktop**. Start `kavach-desktop1`, `kavach-lab` and `kavach-redis` if they aren't running (`docker start kavach-desktop1 kavach-lab kavach-redis`).
 2. Open a new Claude Code session in `C:\Users\Master Dragoo\Pictures\Kavach-AlphaOmega`.
-3. Say: **"Start Phase 1 of Kavach"**.
+3. Read §0 and `README.md`, then continue from the "Not built yet" column.
 
 **Working style requested by the user:** the main session acts as **planner**. Build work is split across **parallel Haiku agents** (`model: haiku`), each owning its own folders, following a shared interface contract (the `Finding` schema). Agents never touch `.env`, never run git, and never deploy. The main session handles secrets, integration and review.
 
@@ -115,6 +138,12 @@ These include the disk (~$2.6/mo) and the static IP (~$3.7/mo). **Create the VM 
 4. **Windows `net user <name> /add` creates a blank password,** and SSH refuses blank passwords. Use `net user <name> *`.
 5. **Remote Windows SSH runs `cmd.exe`,** so pipes in quoted commands break. Send remote PowerShell with `-EncodedCommand`.
 6. No admin rights are assumed on the user's PC. Installs go under the user folder, and admin-only installs are done by the user.
+7. **Avast blocks uv's venv launcher** (`.venv\Scripts\python.exe`): its sandbox holds every launch (processes freeze at 0 CPU), and a copied `python.exe` there was removed by the behaviour shield (10 Dec, 00:20). Run Python with `scripts/py` (Git Bash) or `scripts\py.ps1`, which use the trusted base interpreter plus the venv's packages. An Avast exception for the project folder would remove the need; that is the user's decision.
+8. **PyPI is very slow on this PC** (large index pages take minutes). Use `UV_SYSTEM_CERTS=true UV_CONCURRENT_DOWNLOADS=4 UV_HTTP_TIMEOUT=300` with uv; `UV_NATIVE_TLS` is deprecated in uv 0.13. npm is unaffected.
+9. **Port 8000** is refused by the preview launcher on this PC; the API runs on **8001** and the dashboard points there (`.claude/launch.json`).
+10. **`bash` in launch configs resolves to WSL**, not Git Bash; Python is launched through `powershell -File scripts/py.ps1`.
+11. **litellm's Langfuse callbacks** need an older Langfuse SDK, and its OpenTelemetry callback clashes with the installed OpenTelemetry. Tracing uses the Langfuse SDK directly in `agents/core/llm.py`.
+12. `india.gov.in` is unreachable from this PC on port 443 (network block), so live fetch tests against it time out.
 
 ---
 
@@ -148,8 +177,8 @@ Manual run of the Hunter → Chameleon pipeline, 6–8 Dec 2026:
 
 | Item | Owner | Blocks Phase 1? |
 |---|---|---|
-| First commit (`.gitignore`, `.env.example`, this file) | Build session | No |
-| Install Python 3.15 via uv | Build session | No |
+| Push to GitHub (commits are local only) | User's OK | No |
+| Avast exception for the project folder (optional) | User | No |
 | Brave, Sarvam, Telegram, Safe Browsing, paid model keys | User, later | No |
 | Create the Azure VM (B2ms), with the user's OK and a cost quote | Build session, late in Phase 1 | No |
 | Delete the unused GCP project `kavach-ao` (unbilled) | User, optional | No |

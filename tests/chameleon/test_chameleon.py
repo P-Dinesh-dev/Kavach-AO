@@ -340,3 +340,18 @@ async def test_same_host_redirect_to_plain_page_is_not_hijack(monkeypatch):
     })
     findings, _ = await run(make_agent(llm_answer(is_compromised=False, kind="clean", confidence=0.9)), COLLEGE)
     assert one(findings).kind == "clean"
+
+
+async def test_waf_blocked_googlebot_with_no_spam_is_clean_with_caveat(monkeypatch):
+    """Real case (iisc.ac.in): firewall returns 403 to the Googlebot UA, no spam anywhere, AI unsure."""
+    soft404(monkeypatch)
+    views_from(monkeypatch, {
+        "desktop": page("desktop", COLLEGE),
+        "googlebot": page("googlebot", COLLEGE, "<html><title>403 Forbidden</title></html>", "403 Forbidden",
+                          status=403),
+        "mobile_google": page("mobile_google", COLLEGE),
+    })
+    llm = llm_answer(is_compromised=False, kind="unsure", confidence=0.7, explanation="googlebot blocked")
+    f = one((await run(make_agent(llm), COLLEGE))[0])
+    assert f.kind == "clean" and f.severity == 0
+    assert "could not be checked" in f.summary and f.data["blocked_views"] == ["Googlebot"]

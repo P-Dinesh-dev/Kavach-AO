@@ -40,7 +40,10 @@ def _category(f: Finding) -> str | None:
     """'confirm', 'weak', or None (not scored)."""
     if f.kind == "indexed_spam":
         # Search snippets can be stale. Count them only when the page is still live.
-        return "confirm" if f.data.get("live") else None
+        # Librarian marks liveness per page (data["pages"][i]["live"]); a top-level flag also counts.
+        pages = f.data.get("pages") or []
+        live = bool(f.data.get("live")) or any(isinstance(p, dict) and p.get("live") for p in pages)
+        return "confirm" if live else None
     if f.kind in CONFIRMING_KINDS:
         return "confirm"
     if f.kind in UNSCORED_KINDS:
@@ -49,9 +52,12 @@ def _category(f: Finding) -> str | None:
     return "weak"
 
 
-def _headline(level: str, target: str) -> str:
+def _headline(level: str, target: str, weak_only: bool = False) -> str:
     if level == "red":
         return f"{target} is showing gambling or scam content to visitors or search engines."
+    if level == "amber" and weak_only:
+        return (f"No hacked content was found on {target}, but it has security weaknesses "
+                "the administrator should fix soon.")
     if level == "amber":
         return f"{target} shows signs of hacking that the site administrator should check soon."
     if level == "green":
@@ -87,6 +93,6 @@ def risk_score(target: str, findings: Iterable[Finding]) -> Verdict:
         target=target,
         risk_score=score,
         level=level,  # type: ignore[arg-type]
-        headline=_headline(level, target),
+        headline=_headline(level, target, weak_only=not confirm),
         findings=items,
     )
