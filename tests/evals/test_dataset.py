@@ -31,7 +31,7 @@ def test_shipped_dataset_is_valid_and_covers_the_brief():
     live = {i.domain for i in items if i.label == "compromised" and i.source.startswith("HANDOVER")}
     assert live == {"sujogportal.odisha.gov.in", "online.ndmc.gov.in", "klscollege.ac.in", "kbpcoes.edu.in"}
     # Lab cases use the compose-network hostname.
-    assert any(i.url.startswith("http://lab:8088/") and i.label == "compromised" for i in items)
+    assert any(i.url.startswith("http://127.0.0.1:8088/") and i.label == "compromised" for i in items)
 
 
 def test_every_raw_line_parses_as_json():

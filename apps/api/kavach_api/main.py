@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 from agents.core import LLM, Settings, get_settings
 from agents.core.events import Event
 
+from .check import RATE_WINDOW_S, CheckError, RateLimiter, check_link
 from .orchestrator import (
     create_scan_row,
     load_browser_pool,
@@ -35,6 +36,7 @@ from .orchestrator import (
 from .registry import Registry, default_registry
 from .scheduler import recheck_watchlist
 from .sinks import Broadcaster, ReplayRecorder, StoreSink
+from .stats import regions, timeseries
 from .stix import to_stix
 from .store import PgStore, Store, open_store
 
@@ -75,6 +77,10 @@ class ScanIn(BaseModel):
 class HuntIn(BaseModel):
     seeds: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(default_factory=list, max_length=20)
     max_queries: int = Field(default=8, ge=1, le=200)
+
+
+class CheckIn(BaseModel):
+    url: str = Field(min_length=1, max_length=2048)
 
 
 def _valid_uuid(value: str) -> str | None:
@@ -162,6 +168,7 @@ def create_app(deps: AppDeps | None = None) -> FastAPI:
         app.state.ctx = ctx
         app.state.registry = registry
         app.state.sinks = sinks
+        app.state.check_limiter = RateLimiter()
         app.state.tasks = set()
         scheduler_on = _scheduler_enabled(deps)
         app.state.scheduler_on = scheduler_on
@@ -278,6 +285,36 @@ def create_app(deps: AppDeps | None = None) -> FastAPI:
     @app.get("/api/stats")
     async def stats() -> dict[str, Any]:
         return await app.state.store.stats()
+
+    @app.get("/api/stats/timeseries")
+    async def stats_timeseries(days: int = 90) -> list[dict[str, Any]]:
+        rows = await app.state.store.scan_rows()
+        return timeseries(rows, days=max(1, min(days, 365)))
+
+    @app.get("/api/stats/regions")
+    async def stats_regions() -> list[dict[str, Any]]:
+        st = app.state.store
+        rows = await st.scan_rows()
+        meta = {str(d.get("domain")): d for d in await st.list_domains()}
+        return regions(rows, meta)
+
+    @app.get("/api/lookalikes")
+    async def lookalikes(limit: int = 200) -> list[dict[str, Any]]:
+        return await app.state.store.list_lookalikes(limit=max(1, min(limit, 500)))
+
+    @app.post("/api/check")
+    async def citizen_check(body: CheckIn, request: Request) -> dict[str, Any]:
+        client = request.client.host if request.client else "unknown"
+        if not app.state.check_limiter.allow(client):
+            raise HTTPException(
+                status_code=429,
+                detail="Too many checks from this connection. Wait a minute and try again.",
+                headers={"Retry-After": str(int(RATE_WINDOW_S))},
+            )
+        try:
+            return await check_link(body.url, store=app.state.store, settings=app.state.settings)
+        except CheckError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
 
     @app.get("/api/desktops")
     async def desktops() -> list[dict[str, Any]]:

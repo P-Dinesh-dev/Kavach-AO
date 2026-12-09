@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Kavach settings</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main>
+    <h1>Kavach settings</h1>
+    <form id="form">
+      <label for="apiBase">API address</label>
+      <input id="apiBase" type="url" placeholder="http://localhost:8001" autocomplete="off">
+      <p class="meta">Origin only, for example <code>http://localhost:8001</code>. Saving asks Chrome for permission to reach this address.</p>
+      <button id="save" type="submit">Save</button>
+    </form>
+    <p class="status" id="message" role="status"></p>
+  </main>
+  <script type="module" src="options.js"></script>
+</body>
+</html>

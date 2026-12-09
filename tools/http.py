@@ -263,14 +263,48 @@ async def _request(profile: Profile, url: str, timeout: float) -> _Resp:  # noqa
         return resp
 
 
+async def _resolves_private(url: str) -> bool:
+    """True if the URL's host is, or resolves to, a non-public address. Unresolvable hosts are not
+    private (the request itself will then fail normally)."""
+    import asyncio
+    import ipaddress
+    import socket
+    from urllib.parse import urlsplit
+
+    host = (urlsplit(url).hostname or "").strip("[]")
+    if not host:
+        return True
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+
+    def bad(addr: str) -> bool:
+        ip = ipaddress.ip_address(addr.split("%")[0])
+        return not ip.is_global or ip.is_multicast
+
+    try:
+        return bad(host)
+    except ValueError:
+        pass
+    try:
+        infos = await asyncio.get_running_loop().getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except OSError:
+        return False
+    return any(bad(info[4][0]) for info in infos)
+
+
 async def fetch(
     url: str,
     profile: Profile = "desktop",
     *,
     follow: bool = True,
     timeout: float | None = None,  # noqa: ASYNC109
+    block_private: bool = False,
 ) -> FetchResult:
-    """Fetch one URL as a crawler profile. Records every redirect hop in `redirect_chain`."""
+    """Fetch one URL as a crawler profile. Records every redirect hop in `redirect_chain`.
+
+    `block_private=True` (used by the public link check) refuses any hop, including the first, whose
+    host is or resolves to a loopback/private/link-local/reserved address, so a public link cannot
+    redirect the server into its own network (SSRF)."""
     timeout = timeout or get_settings().http_timeout_s
     started = time.monotonic()
     result = FetchResult(url=url, profile=profile, final_url=url)
@@ -282,6 +316,9 @@ async def fetch(
             result.final_url = current
             if _is_binary_url(current):
                 result.blocked_download = True
+                break
+            if block_private and await _resolves_private(current):
+                result.error = "blocked: address is private or reserved"
                 break
             resp = await _request(profile, current, timeout)
             tls_invalid = tls_invalid or resp.tls_invalid

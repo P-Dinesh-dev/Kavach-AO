@@ -1,7 +1,18 @@
 import { useEffect, useState } from "react";
-import type { Desktop, Event, Scan, ScanDetail, Stats, WatchItem } from "./types";
+import type {
+  CheckResult,
+  Desktop,
+  Event,
+  LookalikeRow,
+  RegionRow,
+  Scan,
+  ScanDetail,
+  Stats,
+  TimeseriesPoint,
+  WatchItem,
+} from "./types";
 
-export const API = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
+export const API = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8001").replace(/\/$/, "");
 
 export class ApiError extends Error {}
 
@@ -57,6 +68,27 @@ export function getStats(): Promise<Stats> {
 
 export function getDesktops(): Promise<Desktop[]> {
   return request("/api/desktops");
+}
+
+// ---- Citizen link check ----------------------------------------------------
+
+export function checkLink(url: string): Promise<CheckResult> {
+  return request("/api/check", { method: "POST", body: JSON.stringify({ url }) });
+}
+
+// ---- Public health statistics (never domain names) -------------------------
+
+export function getTimeseries(days = 90): Promise<TimeseriesPoint[]> {
+  return request(`/api/stats/timeseries?days=${encodeURIComponent(String(days))}`);
+}
+
+export function getRegions(): Promise<RegionRow[]> {
+  return request("/api/stats/regions");
+}
+
+// Not shown in the UI yet; kept so the lookalike view can be added without touching api.ts.
+export function getLookalikes(): Promise<LookalikeRow[]> {
+  return request("/api/lookalikes");
 }
 
 // ---- Plain URLs (open in browser / iframe) --------------------------------

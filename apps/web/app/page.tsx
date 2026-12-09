@@ -1,10 +1,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import IndiaMapClient from "@/components/IndiaMapClient";
 import ScanTable from "@/components/ScanTable";
-import { errorMessage, getStats, listScans, startHunt } from "@/lib/api";
-import type { Scan, Stats } from "@/lib/types";
+import { errorMessage, getRegions, getStats, listScans, startHunt } from "@/lib/api";
+import { byState, UNKNOWN_STATE } from "@/lib/health";
+import type { RegionRow, Scan, Stats } from "@/lib/types";
 
 function StatsList({ stats }: { stats: Stats }) {
   const entries = Object.entries(stats);
@@ -28,6 +30,7 @@ export default function HuntPage() {
   const [scans, setScans] = useState<Scan[]>([]);
   const [stats, setStats] = useState<Stats>({});
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [regions, setRegions] = useState<RegionRow[]>([]);
 
   const [seeds, setSeeds] = useState("");
   const [maxQueries, setMaxQueries] = useState(8);
@@ -52,6 +55,30 @@ export default function HuntPage() {
       alive = false;
     };
   }, []);
+
+  // Regional counts for the map. Failure here is silent: the map shows an empty state.
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const rows = await getRegions();
+        if (alive) setRegions(rows);
+      } catch {
+        // API offline: the map stays empty and the rest of the page still works.
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const mapPoints = useMemo(
+    () =>
+      byState(regions)
+        .filter((s) => s.state !== UNKNOWN_STATE)
+        .map((s) => ({ state: s.state, scanned: s.scanned, compromised: s.compromised })),
+    [regions],
+  );
 
   async function onStart(e: FormEvent) {
     e.preventDefault();
@@ -119,6 +146,11 @@ export default function HuntPage() {
         ) : (
           <StatsList stats={stats} />
         )}
+      </section>
+
+      <section className="space-y-2">
+        <h2 className="text-lg font-semibold">India map</h2>
+        <IndiaMapClient points={mapPoints} height={320} />
       </section>
 
       <section className="space-y-2">

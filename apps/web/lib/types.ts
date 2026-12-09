@@ -117,3 +117,61 @@ export interface ScreenshotData {
   label: string;
   profile: Profile | null;
 }
+
+// ---- Citizen link check (POST /api/check) ---------------------------------
+
+export type CheckVerdict =
+  | "compromised"
+  | "lookalike"
+  | "dangerous"
+  | "official"
+  | "unknown"
+  | "no_known_issues";
+
+export interface CheckResult {
+  url: string;
+  host: string;
+  verdict: CheckVerdict;
+  reasons: string[];
+  official: boolean;
+  on_watchlist: boolean;
+  lookalike_of: string | null;
+  safe_browsing: { checked: boolean; threats: string[] };
+  quick: {
+    status: number | null;
+    final_url: string;
+    redirect_chain: string[];
+    spam_terms: string[];
+    title: string;
+  };
+  checked_at: string;
+}
+
+// ---- Public health stats (no domain names) --------------------------------
+
+// GET /api/stats/timeseries?days=90
+export interface TimeseriesPoint {
+  date: string;
+  red: number;
+  amber: number;
+  green: number;
+  unknown: number;
+}
+
+// GET /api/stats/regions
+export interface RegionRow {
+  state: string | null;
+  sector: string;
+  scanned: number;
+  compromised: number;
+}
+
+// GET /api/lookalikes (not yet shown in the UI)
+export interface LookalikeRow {
+  domain: string;
+  resembles: string;
+  similarity: number;
+  age_days: number | null;
+  first_seen: string | null;
+  verdict: string;
+}

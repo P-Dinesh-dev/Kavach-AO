@@ -111,3 +111,26 @@ def test_url_score_flags_odd_apps_and_casino_paths():
 
 def test_judi_inside_judiciary_is_not_flagged_in_url():
     assert url_score("https://districtjudiciary.gov.in/notices").score == 0
+
+
+# --- real false alarms from the first live eval (2026-12-10) ---------------------------------
+
+def test_app_store_download_line_is_not_page_spam():
+    """uidai.gov.in: "Download the Aadhaar app ... from the Play Store/App Store"."""
+    from tools.scoring import page_spam_terms
+
+    text = "Download the Aadhaar app on your Android/iOS device from the Play Store/App Store."
+    assert page_spam_terms(text) == []
+
+
+def test_scam_warning_mentioning_apk_is_not_page_spam():
+    """digitalindia.gov.in: a public warning about fake KYC APK files."""
+    from tools.scoring import page_spam_terms
+
+    assert page_spam_terms("KYC update ke naam par APK file? That's your cue to stop.") == []
+
+
+def test_context_terms_count_when_gambling_is_present():
+    from tools.scoring import page_spam_terms
+
+    assert set(page_spam_terms("Teen Patti real money APK bonus")) >= {"teen patti", "real money", "apk"}

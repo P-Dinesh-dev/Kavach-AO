@@ -81,6 +81,21 @@ def spam_terms(text: str) -> list[str]:
     return [term for term in SPAM_TERMS if _WORD_PATTERNS[term].search(text)]
 
 
+STRONG_TERMS: frozenset[str] = frozenset(GAMBLING_TERMS + ADULT_TERMS)
+
+
+def strong_terms(terms: list[str]) -> list[str]:
+    """Only gambling/adult terms. Money and app words ("apk", "app store", "bonus") appear on honest
+    government pages (app download links, scam warnings), so on their own they are not spam."""
+    return [t for t in terms if t in STRONG_TERMS]
+
+
+def page_spam_terms(text: str) -> list[str]:
+    """Spam terms for a whole page: all matched terms, but only if at least one is a strong term."""
+    terms = spam_terms(text)
+    return terms if strong_terms(terms) else []
+
+
 def is_official(domain: str) -> bool:
     """True for Indian government, NIC, college and university domains. Accepts a URL or a host."""
     host = host_of(domain)

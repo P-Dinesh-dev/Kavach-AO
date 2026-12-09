@@ -20,12 +20,22 @@
 
 | Phase | Built | Not built yet |
 |---|---|---|
-| 1 Foundation | Repo, `Finding` contract, orchestrator (LangGraph), WebSocket stream, replay, Supabase schema, live desktops + lab, CI workflow, Chameleon | `docker compose` not run (no compose plugin on this PC; containers started with `docker run`); CI never run on GitHub (nothing pushed) |
-| 2 Core agents + screens | Hunter (6 sources, day-one validation, pivots), Librarian, Locksmith, Translator (EN + Telugu, HTML; PDF in the Docker image only), Hunt / Scan / Theatre / Three truths / Verdict / Watchlist / Replay pages (basic UI) | Custom UI (user will send); MapLibre map; Motion animations; React Flow agent graph |
-| 3 Proof | Evals dataset (19 items) + runner, evidence pack + CERT-In draft | Continuous hunting to 3–4 confirmed sites; reporting to CERT-In (user sends); larger labelled set |
-| 4 Advanced | Twin Hunter, Campaign Analyst (pgvector clustering + infra graph), classifier pipeline (TF-IDF + LR, synthetic seed data) | Multi-region scanner (needs a second region); separate Victim Simulator (Chameleon's phone profile covers the basics); ONNX export |
-| 5 Platform | MCP server, STIX 2.1 export, Telegram alerts (needs token), watchlist re-check scheduler (asyncio) | Temporal, Go fetcher, data-sovereignty vLLM, citizen link-check page/bot, browser extension, public health dashboard page (`/api/stats` exists) |
+| 1 Foundation | Repo, `Finding` contract, orchestrator (LangGraph), WebSocket stream, replay, Supabase schema, live desktops + lab, CI (green on GitHub), Chameleon | `docker compose` not run (no compose plugin on this PC; needs a download — ask the user) |
+| 2 Core agents + screens | Hunter, Librarian, Locksmith, Translator (EN + Telugu, HTML; PDF in the Docker image only), Hunt / Scan / Theatre / Three truths / Verdict / Watchlist / Replay pages, **agent graph (React Flow)**, **India map (MapLibre)** (basic UI) | Custom UI (user will send); Motion animations. **Map basemap must be replaced** before public use: the MapLibre demo tiles do not show India's official boundaries |
+| 3 Proof | Evals (19 items) + runner; live Chameleon eval (19 sites): **precision 1.0, recall 1.0, 0 false alarms**, 3 unreachable sites reported as retry-later (first run had 3 false alarms: UIDAI, Digital India, RBI — fixed); live hunt; **3 real sites confirmed** (see below); evidence packs + CERT-In drafts | Reporting to CERT-In (user decides and sends); larger labelled set |
+| 4 Advanced | Twin Hunter, Campaign Analyst, classifier pipeline, **Victim Simulator** (LLM-guided phone visitor, safe actions only), **multi-region scanner + fetch worker** (`infra/fetch-worker`) | Fetch workers deployed in other regions (needs cloud VMs: ask the user); classifier ONNX export **paused** (user: no local models — confirm whether the small scikit-learn classifier should stay) |
+| 5 Platform | MCP server, STIX 2.1, Telegram alerts + **Telegram link-check bot** (needs `TELEGRAM_BOT_TOKEN`), watchlist re-check scheduler, **citizen link check** (`/check` page + `POST /api/check`, SSRF-guarded, rate-limited), **public health page** (`/health`, groups < 3 sites withheld), **Chrome extension** (`extensions/chrome`, MV3), **Go fetcher** (`kavach-fastfetch` running on the laptop, 16 MB image) | Temporal (asyncio scheduler for now); Safe Browsing (needs `GOOGLE_SAFE_BROWSING_API_KEY`). **Dropped:** data-sovereignty vLLM (user rule: no local models) |
 | 6 Users | — | — |
+
+**Confirmed compromised official sites (found and verified by Kavach, 10 Dec 2026; not reported — the user decides):**
+
+| Site | Evidence | Scan id |
+|---|---|---|
+| `www.telangana.gov.in` | Googlebot sees fake "Apps on Google Play" slot pages; phones from Google are redirected via `inonline.games` to an RS9 casino; desktop visitors get 404; 24 spam pages indexed, 7 live | `3b1fedfc-c06b-419d-804b-5f1864f2f2d7` |
+| `unifiedportal-mem.epfindia.gov.in` (EPFO member portal) | Same pattern; phones from Google → `safenewtz.com` → `safebetin16.com`; 20 spam pages indexed, all live | `0c5bcc73-b2a2-427a-87bd-315876d56589` |
+| `kbpcoes.edu.in` | Field-research case; `/amp/` and `fee_structure.php` serve "Slot Gacor 4D" spam; 4 live indexed pages | `5ba01aa6-6852-4e0f-8800-3549aa8766b1` |
+
+Evidence packs (HTML report, screenshots, findings JSON, draft CERT-In email) are under `data/reports/<scan id>/` (git-ignored, local only).
 
 **How to run:** see `README.md`. Short version: `bash scripts/tunnel.sh`, then start `api` (port **8001**) and `web` (port 3000) from `.claude/launch.json`, or use the CLI (`scripts/py -m apps.api.kavach_api.cli scan <target>`).
 

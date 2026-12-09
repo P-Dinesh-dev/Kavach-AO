@@ -4,6 +4,8 @@ const LINKS = [
   { href: "/", label: "Hunt" },
   { href: "/scan", label: "Scan" },
   { href: "/watchlist", label: "Watchlist" },
+  { href: "/check", label: "Check a link" },
+  { href: "/health", label: "India health" },
 ];
 
 export default function Nav() {

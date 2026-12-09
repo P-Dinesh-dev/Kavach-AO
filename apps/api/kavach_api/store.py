@@ -155,6 +155,17 @@ class Store(Protocol):
         self, domain: str, *, organisation: str | None = None, state: str | None = None, sector: str | None = None
     ) -> None: ...
 
+    async def scan_rows(self) -> list[dict[str, Any]]: ...
+
+    async def list_domains(self, limit: int = 5000) -> list[dict[str, Any]]: ...
+
+    async def upsert_lookalike(
+        self, domain: str, *, resembles: str, similarity: float | None = None,
+        verdict: str | None = None, data: dict[str, Any] | None = None,
+    ) -> None: ...
+
+    async def list_lookalikes(self, limit: int = 200) -> list[dict[str, Any]]: ...
+
     async def ping(self) -> bool: ...
 
     async def close(self) -> None: ...
@@ -172,6 +183,7 @@ class MemoryStore:
         self._findings: dict[str, list[dict[str, Any]]] = {}
         self._watch: dict[str, dict[str, Any]] = {}
         self._domains: dict[str, dict[str, Any]] = {}
+        self._lookalikes: dict[str, dict[str, Any]] = {}
         self._seq = 0
 
     def _next_id(self) -> int:
@@ -286,6 +298,36 @@ class MemoryStore:
         row = self._domains.setdefault(domain, {"domain": domain, "suffix": suffix_of(domain)})
         row.update({k: v for k, v in {"organisation": organisation, "state": state, "sector": sector}.items()
                     if v is not None})
+
+    async def scan_rows(self) -> list[dict[str, Any]]:
+        return [
+            {"domain": r["domain"], "level": r["level"], "started": r["started"]}
+            for r in self._scans.values() if r["kind"] == "scan"
+        ]
+
+    async def list_domains(self, limit: int = 5000) -> list[dict[str, Any]]:
+        return [dict(r) for r in list(self._domains.values())[:limit]]
+
+    async def upsert_lookalike(
+        self, domain: str, *, resembles: str, similarity: float | None = None,
+        verdict: str | None = None, data: dict[str, Any] | None = None,
+    ) -> None:
+        row = self._lookalikes.get(domain)
+        if row is None:
+            row = {"id": self._next_id(), "domain": domain, "resembles": resembles, "first_seen": datetime.now(UTC),
+                   "age_days": None, "similarity": None, "verdict": None, "data": {}}
+            self._lookalikes[domain] = row
+        row.update(resembles=resembles)
+        if similarity is not None:
+            row["similarity"] = similarity
+        if verdict is not None:
+            row["verdict"] = verdict
+        if data is not None:
+            row["data"] = jsonable(data)
+
+    async def list_lookalikes(self, limit: int = 200) -> list[dict[str, Any]]:
+        rows = sorted(self._lookalikes.values(), key=lambda r: r["first_seen"], reverse=True)
+        return [dict(r) for r in rows[:limit]]
 
     async def ping(self) -> bool:
         return False  # no database behind this store
@@ -463,6 +505,31 @@ class PgStore:
             "sector = coalesce(excluded.sector, domains.sector)",
             domain, suffix_of(domain), organisation, state, sector,
         )
+
+    async def scan_rows(self) -> list[dict[str, Any]]:
+        rows = await self._pool.fetch("select domain, level, started from scans where kind = 'scan'")
+        return [_record(r) for r in rows]
+
+    async def list_domains(self, limit: int = 5000) -> list[dict[str, Any]]:
+        rows = await self._pool.fetch("select domain, state, sector from domains order by domain limit $1", limit)
+        return [_record(r) for r in rows]
+
+    async def upsert_lookalike(
+        self, domain: str, *, resembles: str, similarity: float | None = None,
+        verdict: str | None = None, data: dict[str, Any] | None = None,
+    ) -> None:
+        await self._pool.execute(
+            "insert into lookalikes (domain, resembles, similarity, verdict, data) "
+            "values ($1, $2, $3, $4, $5::jsonb) on conflict (domain) do update set "
+            "resembles = excluded.resembles, similarity = coalesce(excluded.similarity, lookalikes.similarity), "
+            "verdict = coalesce(excluded.verdict, lookalikes.verdict), "
+            "data = case when excluded.data = '{}'::jsonb then lookalikes.data else excluded.data end",
+            domain, resembles, similarity, verdict, json.dumps(jsonable(data or {})),
+        )
+
+    async def list_lookalikes(self, limit: int = 200) -> list[dict[str, Any]]:
+        rows = await self._pool.fetch("select * from lookalikes order by first_seen desc limit $1", limit)
+        return [_record(r) for r in rows]
 
     async def ping(self) -> bool:
         try:

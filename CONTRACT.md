@@ -108,7 +108,7 @@ Each exports `class <Name>Agent(BaseAgent)` with `name = "<name>"`. LLM prompts 
 
 ## Dashboard (owner: web builder) — `apps/web/`
 
-Next.js (App Router, TypeScript, Tailwind). **Basic UI only** (custom UI comes later): clear layout, no heavy styling. `NEXT_PUBLIC_API_URL` (default `http://localhost:8000`). Pages: `/` Hunt (start hunt, list of suspects), `/scan` (enter target → starts scan → redirects to theatre), `/scan/[id]` **Agent theatre** (one tile per agent: noVNC `<iframe>` from the `desktop` event if present, else latest screenshot; status badge; live feed of all events; evidence tray of screenshots; findings list; report text streaming from `report_chunk`), `/scan/[id]/verdict` (verdict, three-truths screenshots side by side, findings, links to PDF/HTML/STIX), `/watchlist`, `/replay/[id]` (replays `/events` with original timing, speed 1×/4×).
+Next.js (App Router, TypeScript, Tailwind). **Basic UI only** (custom UI comes later): clear layout, no heavy styling. `NEXT_PUBLIC_API_URL` (default `http://localhost:8001`). Pages: `/` Hunt (start hunt, list of suspects), `/scan` (enter target → starts scan → redirects to theatre), `/scan/[id]` **Agent theatre** (one tile per agent: noVNC `<iframe>` from the `desktop` event if present, else latest screenshot; status badge; live feed of all events; evidence tray of screenshots; findings list; report text streaming from `report_chunk`), `/scan/[id]/verdict` (verdict, three-truths screenshots side by side, findings, links to PDF/HTML/STIX), `/watchlist`, `/replay/[id]` (replays `/events` with original timing, speed 1×/4×).
 
 ## Other folders
 

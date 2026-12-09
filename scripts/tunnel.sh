@@ -8,7 +8,7 @@
 set -euo pipefail
 
 HOST="${1:-${KAVACH_SSH_HOST:-mokshith-pc}}"
-PORTS=(3001 3002 3003 6081 6082 6083 8088 6379)
+PORTS=(3001 3002 3003 6081 6082 6083 8088 6379 8090)
 
 args=()
 for p in "${PORTS[@]}"; do

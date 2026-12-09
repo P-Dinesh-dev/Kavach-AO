@@ -1,6 +1,7 @@
 import type { Event } from "@/lib/types";
 import { agentColour } from "@/lib/format";
 import { agentNames, agentTile, findingsOf, reportText, screenshotsOf, verdictOf } from "@/lib/derive";
+import AgentGraph from "./AgentGraph";
 import AgentTile from "./AgentTile";
 import EvidenceTray from "./EvidenceTray";
 import FindingsList from "./FindingsList";
@@ -21,6 +22,13 @@ export default function AgentTheatre({ scanId, events }: { scanId: string; event
 
   return (
     <div className="space-y-6">
+      <details open className="rounded border border-slate-200 bg-white p-3">
+        <summary className="cursor-pointer text-sm font-semibold">Agent graph</summary>
+        <div className="mt-3">
+          <AgentGraph events={events} />
+        </div>
+      </details>
+
       <section className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
         {names.map((n) => (
           <AgentTile key={n} tile={agentTile(events, n)} />

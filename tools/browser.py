@@ -320,7 +320,15 @@ class BrowserSession:
 
     @property
     def url(self) -> str:
-        return self.page.url
+        """Current page URL, in the addresses this PC uses (lab aliases mapped back)."""
+        return self._from_desktop(self.page.url)
+
+    def _from_desktop(self, url: str) -> str:
+        aliases = self.settings.browser_url_aliases
+        if not aliases or not url:
+            return url
+        reverse = ",".join("=".join(reversed(p.split("=", 1))) for p in aliases.split(",") if "=" in p)
+        return rewrite_for_desktop(url, reverse)
 
     # Redirect tracking ---------------------------------------------------------
 
@@ -358,13 +366,10 @@ class BrowserSession:
             self.last_error = f"{type(e).__name__}: {e}"
             await self.emit.error(f"navigation failed: {self.last_error}")
         record_hop(self._hops, self.page.url)
-        aliases = self.settings.browser_url_aliases
-        if aliases:  # report hops in the addresses this PC used, not the container-internal names
-            reverse = ",".join("=".join(reversed(p.split("=", 1))) for p in aliases.split(",") if "=" in p)
-            for hop in self._hops:
-                hop.url = rewrite_for_desktop(hop.url, reverse)
-                if hop.location:
-                    hop.location = rewrite_for_desktop(hop.location, reverse)
+        for hop in self._hops:  # report hops in the addresses this PC used, not container-internal names
+            hop.url = self._from_desktop(hop.url)
+            if hop.location:
+                hop.location = self._from_desktop(hop.location)
         return list(self._hops)
 
     async def screenshot(self, label: str) -> str:

@@ -1,0 +1,10 @@
+{
+  "name": "kavach-chrome-guard",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Kavach official site guard (Chrome MV3). Pure logic is tested with node:test.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/"
+  }
+}

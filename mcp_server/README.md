@@ -1,6 +1,6 @@
 # Kavach MCP server
 
-Exposes Kavach to MCP clients (Claude Code, Claude Desktop). It calls the Kavach HTTP API, so the API must be running (`kavach serve`, port 8000 by default).
+Exposes Kavach to MCP clients (Claude Code, Claude Desktop). It calls the Kavach HTTP API, so the API must be running (`kavach serve`, port 8001 by default).
 
 ## Tools
 
@@ -17,7 +17,7 @@ If a scan does not finish within 300 s, the verdict has `level: "unknown"` and `
 
 | Env var | Default | Purpose |
 |---|---|---|
-| `KAVACH_API_URL` | `http://localhost:8000` | Base URL of the Kavach API |
+| `KAVACH_API_URL` | `http://localhost:8001` | Base URL of the Kavach API |
 
 The server reads only this environment variable. It never reads `.env`.
 
@@ -32,7 +32,7 @@ The server reads only this environment variable. It never reads `.env`.
 ## Claude Code
 
 ```
-claude mcp add --transport stdio kavach --env KAVACH_API_URL=http://localhost:8000 -- "<repo>/.venv/Scripts/python.exe" -m mcp_server
+claude mcp add --transport stdio kavach --env KAVACH_API_URL=http://localhost:8001 -- "<repo>/.venv/Scripts/python.exe" -m mcp_server
 ```
 
 Or add it to `.mcp.json` / `~/.claude.json`:
@@ -44,7 +44,7 @@ Or add it to `.mcp.json` / `~/.claude.json`:
       "type": "stdio",
       "command": "<repo>/.venv/Scripts/python.exe",
       "args": ["-m", "mcp_server"],
-      "env": { "KAVACH_API_URL": "http://localhost:8000" }
+      "env": { "KAVACH_API_URL": "http://localhost:8001" }
     }
   }
 }
@@ -58,7 +58,7 @@ Add this to `claude_desktop_config.json` under `mcpServers`, then restart Claude
 "kavach": {
   "command": "<repo>/.venv/Scripts/python.exe",
   "args": ["-m", "mcp_server"],
-  "env": { "KAVACH_API_URL": "http://localhost:8000" }
+  "env": { "KAVACH_API_URL": "http://localhost:8001" }
 }
 ```
 

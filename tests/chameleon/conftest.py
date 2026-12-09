@@ -37,7 +37,16 @@ def fake_visible_text(html: str) -> str:
     return re.sub(r"<[^>]+>", " ", no_hidden)
 
 
-def fake_hidden_spam_blocks(html: str) -> list[str]:
+STRONG = {"slot", "gacor", "togel", "maxwin", "rummy", "satta", "matka", "casino", "betting",
+          "teen patti", "aviator", "toto"}
+
+
+def fake_page_spam_terms(text: str) -> list[str]:
+    terms = fake_spam_terms(text)
+    return terms if any(t in STRONG for t in terms) else []
+
+
+def fake_hidden_spam_blocks(html: str, base_url: str | None = None) -> list[str]:
     blocks = re.findall(r'<div class="sponsor"[^>]*>.*?</div>', html, flags=re.S)
     return [b for b in blocks if fake_spam_terms(b)]
 
@@ -85,6 +94,7 @@ FAKES: dict[tuple[str, str], object] = {
     ("tools.diff", "outbound_domains"): fake_outbound_domains,
     ("tools.diff", "compare"): fake_compare,
     ("tools.scoring", "spam_terms"): fake_spam_terms,
+    ("tools.scoring", "page_spam_terms"): fake_page_spam_terms,
     ("tools.scoring", "is_official"): fake_is_official,
     ("tools.scoring", "suspicion_score"): fake_suspicion_score,
     ("tools.soft404", "check"): fake_soft404_check,
@@ -93,7 +103,7 @@ FAKES: dict[tuple[str, str], object] = {
 GUARDED: dict[str, tuple[str, ...]] = {
     "tools.http": ("fetch_all_profiles", "fetch"),
     "tools.soft404": ("check",),
-    "tools.scoring": ("spam_terms", "is_official", "suspicion_score"),
+    "tools.scoring": ("spam_terms", "page_spam_terms", "is_official", "suspicion_score"),
     "tools.diff": ("visible_text", "hidden_spam_blocks", "outbound_domains", "compare"),
 }
 

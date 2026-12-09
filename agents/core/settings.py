@@ -64,6 +64,13 @@ class Settings(BaseSettings):
     human_typing_delay_ms: int = 90
     human_mouse_steps: int = 25
 
+    # Multi-region scanning: remote fetch workers, "name=url" pairs, e.g. "eu=https://fw-eu.example:8080".
+    # The local machine always counts as region "local". Workers require the shared token header.
+    fetch_workers: str = ""
+    fetch_worker_token: str = ""
+    # Go high-speed fetcher (services/fetcher-go). Empty = use the Python fetcher.
+    fastfetch_url: str = ""
+
     # Limits & politeness
     per_domain_min_interval_s: float = 2.0
     http_timeout_s: float = 20.0
@@ -96,6 +103,16 @@ class Settings(BaseSettings):
     @property
     def fallback_models(self) -> list[str]:
         return [m.strip() for m in self.model_fallbacks.split(",") if m.strip()]
+
+    @property
+    def worker_map(self) -> dict[str, str]:
+        out: dict[str, str] = {}
+        for pair in self.fetch_workers.split(","):
+            if "=" in pair:
+                name, url = (x.strip() for x in pair.split("=", 1))
+                if name and url:
+                    out[name] = url.rstrip("/")
+        return out
 
     @property
     def ws_endpoints(self) -> list[str]:

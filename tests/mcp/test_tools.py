@@ -18,7 +18,7 @@ def _api(monkeypatch):
 
 def test_api_base_defaults_and_strips_trailing_slash(monkeypatch):
     monkeypatch.delenv("KAVACH_API_URL", raising=False)
-    assert srv.api_base() == "http://localhost:8000"
+    assert srv.api_base() == "http://localhost:8001"
     monkeypatch.setenv("KAVACH_API_URL", "http://api.example/")
     assert srv.api_base() == "http://api.example"
 

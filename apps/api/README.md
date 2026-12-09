@@ -7,16 +7,19 @@ FastAPI app, LangGraph scan/hunt/twins graphs, storage, STIX export, Telegram al
 From the repo root, with the venv active or via `.venv/Scripts/python.exe`:
 
 ```bash
-# API on http://127.0.0.1:8000 (CORS allows http://localhost:3000)
-kavach serve --port 8000
+# API on http://127.0.0.1:8001 (CORS allows http://localhost:3000)
+kavach serve --port 8001
 # or
-uvicorn apps.api.kavach_api.main:create_app --factory --port 8000
+uvicorn apps.api.kavach_api.main:create_app --factory --port 8001
 
 # CLI
 kavach scan example.gov.in              # URL or bare domain; events print live
 kavach hunt --max-queries 20 "satta gov.in"
 kavach twins example.gov.in
 kavach replay <scan_id> [--no-delay]    # from data/replays/<scan_id>.jsonl
+
+# Citizen Telegram bot (long polling; needs TELEGRAM_BOT_TOKEN, otherwise it prints a note and exits 0)
+scripts/py -m apps.telegram_bot
 ```
 
 Settings come only from `agents.core.get_settings()` (the `.env` file). The API never prints or returns secret values.
@@ -177,6 +180,53 @@ Booleans only. No secret values are ever returned.
 ```
 
 `store` is `postgres` or `memory`. `db` is true only when Postgres answered a ping. `desktops.reachable` is true when any desktop's WebSocket port accepts a connection (2 s check).
+
+### `POST /api/check`
+Citizen link check. Body: `{"url": "https://site.gov.in/page"}`. A bare domain gets `https://`. Passive only: one Google Safe Browsing lookup and one plain HTTP fetch of the page as a phone visitor from Google. No browser, no login, no form. Answers in under about 15 s. Nothing is stored as a scan.
+
+Returns `200`:
+
+```json
+{
+  "url": "https://incometax-refund.in/apply", "host": "incometax-refund.in",
+  "verdict": "lookalike",
+  "reasons": ["This looks like a fake copy of an official site. Do not enter personal or payment details.",
+              "This is not an official government domain. It imitates incometax.gov.in."],
+  "official": false, "on_watchlist": false, "lookalike_of": "incometax.gov.in",
+  "safe_browsing": {"checked": true, "threats": []},
+  "quick": {"status": 200, "final_url": "https://incometax-refund.in/apply", "redirect_chain": [],
+            "spam_terms": [], "title": "Income Tax Refund", "error": null},
+  "checked_at": "2026-12-10T10:00:00+00:00"
+}
+```
+
+- `verdict`, in priority order: `compromised` (watchlist entry still open, or the phone-visitor view shows spam or an off-site redirect and a soft-404 probe does not explain it) · `dangerous` (Safe Browsing threat) · `lookalike` · `unknown` (check incomplete, or spam seen but not confirmed) · `official` (official suffix, nothing found) · `no_known_issues` (other domain, nothing found). A failed or slow step is never `safe`.
+- `threats` values: `MALWARE`, `SOCIAL_ENGINEERING`, `UNWANTED_SOFTWARE`, `POTENTIALLY_HARMFUL_APPLICATION`. `safe_browsing.checked` is `false` when no key is set or the lookup failed (`safe_browsing` then has no error text).
+- `quick.error` is an extra field: `null`, or a short reason such as `"timed out"`. `title` is page text: render it as text only.
+- `lookalike_of` comes from the built-in portals plus scanned and watchlisted official domains. It is a strict heuristic: generated typo, suffix and homoglyph variants, a close fuzzy match to the brand, or the brand as a whole word next to phishing-style words (`refund`, `kyc`, `update`, ...). Generic words such as `education` never match by word, so private colleges are not flagged.
+- `400` `{"detail": "..."}` for input that cannot be checked: non-http(s) schemes, credentials in the URL, bad ports, and loopback, private, link-local or local-only hosts (unless `allow_lab_targets`).
+- `429` `{"detail": "..."}` with `Retry-After: 60` after 10 checks per client IP per minute (in memory, one process).
+
+### `GET /api/stats/timeseries?days=90`
+Scans per day by level, oldest first, one entry for every day in the window (zeros included). `days` is clamped to 1 to 365. Counts `kind: "scan"` only. Unfinished scans count as `unknown`.
+
+```json
+[{"date": "2026-12-09", "red": 2, "amber": 1, "green": 5, "unknown": 0}]
+```
+
+### `GET /api/stats/regions`
+Distinct domains per state and sector. `compromised` counts domains that were ever `red`. No domain names. `state` comes from the domains table, else a name guess (`"unknown"` when unsure). `sector` is `education | research | government | other`. Groups of one can point at a single site, so the dashboard should hide small groups.
+
+```json
+[{"state": "Odisha", "sector": "government", "scanned": 3, "compromised": 1}]
+```
+
+### `GET /api/lookalikes?limit=200`
+Rows of the `lookalikes` table, newest first (max 500): `{id, domain, resembles, similarity, age_days, first_seen, verdict, data}`. Empty until something writes to the table.
+
+## Telegram bot
+
+`scripts/py -m apps.telegram_bot` polls the Bot API over httpx (no extra package). Commands: `/start` (what Kavach is, and that it is passive), `/check <link>`. Any message with an `http(s)` link gets the same check. Replies are plain English with the verdict and up to four reasons. Each chat is limited to 10 checks a minute. The bot never logs message text, only the host and verdict of a check.
 
 ## Events and the live feed
 

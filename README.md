@@ -26,6 +26,11 @@ See `CONTRACT.md` for the agent contract and `HANDOVER.md` for infrastructure.
 | `lab/` | Replica hacked college site for demos and tests |
 | `evals/` | Labelled dataset + accuracy runner |
 | `mcp_server/` | MCP server (`scan_domain`, `check_link`, `get_watchlist`) |
+| `agents/{victim_sim,multiregion}` | LLM-guided phone visitor; cross-region comparison via fetch workers |
+| `infra/fetch-worker/` | Small fetch service to deploy in other regions (token-protected) |
+| `services/fetcher-go/` | Go high-speed fetcher (`POST /fetch-batch`), used through `tools/fastfetch.py` when `FASTFETCH_URL` is set |
+| `apps/telegram_bot/` | Telegram link-check bot (`python -m apps.telegram_bot`, needs `TELEGRAM_BOT_TOKEN`) |
+| `extensions/chrome/` | Chrome extension (MV3): warns on watchlisted sites and look-alikes; lists are matched locally |
 | `supabase/migrations` | Database schema (applied to the Supabase project) |
 
 ## Running on this PC
@@ -64,6 +69,10 @@ NEXT_PUBLIC_API_URL=http://localhost:8001 pnpm --dir apps/web dev
 
 **Lab demo:** set `ALLOW_LAB_TARGETS=true` and `BROWSER_URL_ALIASES=127.0.0.1:8088=lab.kavach.test:8088`,
 then scan `http://127.0.0.1:8088/`. Never enable `ALLOW_LAB_TARGETS` on a public deployment.
+
+## AI models
+
+Hosted providers only (Groq → Gemini → OpenRouter, via LiteLLM). No local or self-hosted models.
 
 ## Safety
 

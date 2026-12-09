@@ -122,8 +122,8 @@ def build_view(profile: str, r: Any, url: str, soft: Any, diff: Any, scoring: An
     scan_text = f"{r.title}\n{diff.visible_text(html) if html else ''}"
     if soft is not None and soft.echoes_path:
         scan_text = strip_echoed_path(scan_text, url)
-    terms = scoring.spam_terms(scan_text) if scan_text.strip() else []
-    hidden = list(diff.hidden_spam_blocks(html)) if html else []
+    terms = scoring.page_spam_terms(scan_text) if scan_text.strip() else []
+    hidden = list(diff.hidden_spam_blocks(html, r.final_url or url)) if html else []
     outbound = list(diff.outbound_domains(html, r.final_url or url)) if html else []
     chain: list[str] = []
     for h in r.redirect_chain:

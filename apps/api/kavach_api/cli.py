@@ -3,7 +3,7 @@
   kavach scan <target>                  scan one URL or domain, printing events live
   kavach hunt [--max-queries N] [seed ...]
   kavach twins <domain>
-  kavach serve [--host 127.0.0.1] [--port 8000]
+  kavach serve [--host 127.0.0.1] [--port 8001]
   kavach replay <scan_id> [--no-delay]  replay a finished scan from its JSONL file
 """
 
@@ -175,7 +175,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("serve", help="run the API")
     p.add_argument("--host", default="127.0.0.1")
-    p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--port", type=int, default=8001)
 
     p = sub.add_parser("replay", help="replay a finished scan from its JSONL file")
     p.add_argument("scan_id")

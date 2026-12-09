@@ -200,3 +200,38 @@ async def test_fetch_never_raises_on_unexpected_errors(monkeypatch):
     monkeypatch.setattr(http_tool, "_request", boom)
     r = await fetch("https://a.gov.in/")
     assert r.error == "RuntimeError: kaboom"
+
+
+# --- SSRF guard for the public link check ------------------------------------------------------
+
+import pytest as _pytest  # noqa: E402
+
+
+@_pytest.mark.parametrize("url", [
+    "http://169.254.169.254/latest/meta-data/",  # cloud metadata
+    "http://127.0.0.1:8001/api/health",
+    "http://10.0.0.5/",
+    "http://localhost/",
+    "http://[::1]/",
+])
+async def test_block_private_refuses_internal_addresses(url):
+    from tools.http import fetch
+
+    res = await fetch(url, "desktop", block_private=True)
+    assert res.error == "blocked: address is private or reserved"
+    assert res.status is None and res.html == ""
+
+
+async def test_block_private_checks_every_redirect_hop():
+    import httpx
+    import respx
+
+    from tools.http import fetch
+
+    with respx.mock(assert_all_called=False) as rx:
+        rx.get("https://public.example.gov.in/go").mock(
+            return_value=httpx.Response(302, headers={"location": "http://169.254.169.254/x"})
+        )
+        res = await fetch("https://public.example.gov.in/go", "desktop", block_private=True)
+    assert res.error == "blocked: address is private or reserved"
+    assert [h.location for h in res.redirect_chain] == ["http://169.254.169.254/x"]

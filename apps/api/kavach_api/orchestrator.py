@@ -243,9 +243,10 @@ def _top_official_suspects(findings: Iterable[Finding], limit: int = MAX_CONFIRM
     seen: set[str] = set()
     out: list[Finding] = []
     for f in cands:
-        if f.url in seen:
+        host = _host(f.url)
+        if host in seen:  # one confirmation per site: spend browser time on distinct sites
             continue
-        seen.add(f.url or "")
+        seen.add(host)
         out.append(f)
         if len(out) >= limit:
             break
@@ -357,6 +358,17 @@ def build_hunt_graph(run: _Run, seeds: list[str], max_queries: int) -> Any:
         )
         await run.store.finish_scan(run.scan_id, risk_score=None, level="unknown", headline=headline)
         await emit.step(headline)
+        # Sites Chameleon confirmed in the live browser join the watchlist (official domains only).
+        for host in sorted(h for h in confirmed if h):
+            hits = [f for f in findings if f.kind in CONFIRMED_KINDS and _host(f.url) == host]
+            verdict = Verdict(
+                target=host,
+                risk_score=max(f.severity for f in hits),
+                level="red",
+                headline=f"{host} is showing gambling or scam content to visitors or search engines.",
+                findings=hits,
+            )
+            await _mark_red(run, host, verdict, emit)
         return {}
 
     g: StateGraph = StateGraph(HuntState)

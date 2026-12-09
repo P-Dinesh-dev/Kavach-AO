@@ -1,6 +1,6 @@
 """Kavach MCP server. Lets an MCP client (Claude Code, Claude Desktop) scan sites and read results.
 
-Every tool calls the Kavach HTTP API at `KAVACH_API_URL` (default http://localhost:8000).
+Every tool calls the Kavach HTTP API at `KAVACH_API_URL` (default http://localhost:8001).
 Run over stdio with `python -m mcp_server`.
 """
 
@@ -19,7 +19,7 @@ except ImportError:  # mcp 1.x
     from mcp.server.fastmcp import FastMCP
 
 API_URL_ENV = "KAVACH_API_URL"
-DEFAULT_API_URL = "http://localhost:8000"
+DEFAULT_API_URL = "http://localhost:8001"
 SCAN_TIMEOUT_S = 300.0
 POLL_INTERVAL_S = 2.0
 HTTP_TIMEOUT_S = 30.0

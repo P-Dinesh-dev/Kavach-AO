@@ -101,3 +101,30 @@ def test_compare_one_side_empty_gives_zero_similarity():
     a = _fetch("https://a.gov.in/", "")
     b = _fetch("https://a.gov.in/", "<html><body>Hello there</body></html>")
     assert compare(a, b).similarity == 0.0
+
+
+def test_hidden_menu_with_own_links_is_not_a_link_farm():
+    """rbi.org.in: a collapsed accordion menu (display:none) full of the site's own links."""
+    from tools.diff import hidden_spam_blocks
+
+    links = "".join(f'<li><a href="https://www.rbi.org.in/scripts/p{i}.aspx">Page {i}</a></li>' for i in range(12))
+    official = "".join(f'<li><a href="https://dea.gov.in/p{i}">Ministry {i}</a></li>' for i in range(6))
+    html = f'<html><body><div class="accordionContent" style="display: none;"><ul>{links}{official}</ul></div></body></html>'
+    assert hidden_spam_blocks(html, "https://www.rbi.org.in/") == []
+
+
+def test_hidden_block_of_foreign_links_is_still_flagged():
+    from tools.diff import hidden_spam_blocks
+
+    links = "".join(f'<a href="https://site{i}.example/">x</a>' for i in range(6))
+    html = f'<html><body><div style="position:absolute;left:-9999px">{links}</div></body></html>'
+    assert len(hidden_spam_blocks(html, "https://college.ac.in/")) == 1
+
+
+def test_hidden_menu_linking_own_subdomains_is_not_a_link_farm():
+    """rbi.org.in: hidden menus link to rbidocs.rbi.org.in, the site's own document subdomain."""
+    from tools.diff import hidden_spam_blocks
+
+    links = "".join(f'<a href="https://rbidocs.rbi.org.in/rdocs/{i}.pdf">doc</a>' for i in range(8))
+    html = f'<html><body><div style="display:none">{links}</div></body></html>'
+    assert hidden_spam_blocks(html, "https://www.rbi.org.in/") == []

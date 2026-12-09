@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import re
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 from rapidfuzz import fuzz
 from selectolax.lexbor import LexborHTMLParser as HTMLParser
 
 from tools._util import host_of, registrable_host
 from tools.models import DiffResult, FetchResult
-from tools.scoring import spam_terms
+from tools.scoring import is_official, spam_terms, strong_terms
 
 MAX_COMPARE_CHARS = 20_000
 MAX_BLOCK_CHARS = 600
@@ -64,7 +64,26 @@ def outbound_domains(html: str, base_url: str) -> list[str]:
     return found
 
 
-def hidden_spam_blocks(html: str) -> list[str]:
+def _is_foreign_link(href: str, base_host: str) -> bool:
+    """Absolute link to another site that is not an official domain. A page's own hidden menus
+    (accordions, mobile navs) link to the same site or other official sites and are not link farms."""
+    low = href.lower()
+    if not low.startswith(_EXTERNAL):
+        return False
+    host = (urlsplit(href if not low.startswith("//") else "https:" + href).hostname or "").lower()
+    if not host:
+        return False
+    if base_host and (
+        host == base_host
+        or host.endswith("." + base_host)
+        or base_host.endswith("." + host)
+        or registrable_host(host) == registrable_host(base_host)  # own subdomains, e.g. rbidocs.rbi.org.in
+    ):
+        return False
+    return not is_official(host)
+
+
+def hidden_spam_blocks(html: str, base_url: str | None = None) -> list[str]:
     """Outer HTML of hidden elements that hold spam words or at least 5 outbound links.
 
     Also catches `class="sponsor"` blocks with the same content test, even when they are visible.
@@ -73,6 +92,7 @@ def hidden_spam_blocks(html: str) -> list[str]:
     if not html:
         return []
     tree = HTMLParser(html)
+    base_host = (urlsplit(base_url).hostname or "").lower() if base_url else ""
     matches = []
     for node in tree.css("*"):
         style = node.attributes.get("style") or ""
@@ -83,9 +103,9 @@ def hidden_spam_blocks(html: str) -> list[str]:
         external = [
             a
             for a in node.css("a[href]")
-            if (a.attributes.get("href") or "").strip().lower().startswith(_EXTERNAL)
+            if _is_foreign_link((a.attributes.get("href") or "").strip(), base_host)
         ]
-        if spam_terms(text) or len(external) >= MIN_LINKS_IN_BLOCK:
+        if strong_terms(spam_terms(text)) or len(external) >= MIN_LINKS_IN_BLOCK:
             matches.append(node)
     matched_ids = {node.mem_id for node in matches}
     blocks: list[str] = []
