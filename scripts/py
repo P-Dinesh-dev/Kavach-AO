@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Run the project's Python without the venv launcher exe (Avast blocks it on this PC).
+# Usage: scripts/py -m pytest -q    |   scripts/py -m apps.api.kavach_api.cli scan example.gov.in
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -W 2>/dev/null || pwd)"
+APPDATA_DIR="${APPDATA:-$HOME/AppData/Roaming}"
+PY="${KAVACH_PYTHON:-$APPDATA_DIR/uv/python/cpython-3.15-windows-x86_64-none/python.exe}"
+export PYTHONPATH="$ROOT/scripts/pyboot;$ROOT${PYTHONPATH:+;$PYTHONPATH}"
+exec "$PY" "$@"

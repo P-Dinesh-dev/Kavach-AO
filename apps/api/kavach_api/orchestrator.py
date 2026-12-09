@@ -1,0 +1,542 @@
+"""LangGraph orchestration for Kavach.
+
+Scan:  prepare -> chameleon | librarian | locksmith (in parallel) -> translator -> finish
+Hunt:  hunt -> confirm (top official suspects, one at a time) -> summary
+Twins: twins -> summary
+
+Every agent runs through `run_with_limits`, so a crash or a timeout becomes a `retry_later` finding and
+the graph still finishes. A missing agent module (not yet built, or broken) is handled the same way.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import operator
+import re
+import uuid
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
+from typing import Annotated, Any, TypedDict
+from urllib.parse import urlsplit
+
+from langgraph.graph import END, START, StateGraph
+
+from agents.core import AgentContext, Emitter, Finding, Verdict, run_with_limits
+from agents.core.events import Sink
+from agents.core.llm import LLM
+from agents.core.settings import Settings, get_settings
+
+from . import alerts
+from .registry import Registry, default_registry
+from .store import Store
+
+log = logging.getLogger("kavach.orchestrator")
+
+CHECKERS = ("chameleon", "librarian", "locksmith")
+# Findings that mean "this site is compromised" (used for watchlist and hunt summaries and STIX).
+CONFIRMED_KINDS = frozenset({"cloaking", "injected_spam", "redirect_hijack"})
+OFFICIAL_SUFFIXES = ("gov.in", "nic.in", "ac.in", "edu.in", "res.in")
+MAX_CONFIRMED = 3
+_DOMAIN_RE = re.compile(
+    r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+"
+    r"(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$"
+)
+
+
+# --- targets -----------------------------------------------------------------------------------
+
+
+def normalize_target(target: str) -> tuple[str, str]:
+    """Return (url, domain). Accepts a URL or a bare domain. Raises ValueError on anything else."""
+    raw = (target or "").strip()
+    if not raw:
+        raise ValueError("target is empty")
+    candidate = raw if "://" in raw else f"https://{raw}"
+    parts = urlsplit(candidate)
+    if parts.scheme not in ("http", "https"):
+        raise ValueError("only http and https targets are supported")
+    host = (parts.hostname or "").lower().rstrip(".")
+    if not _DOMAIN_RE.match(host) and not _lab_host_allowed(host):
+        raise ValueError("target is not a valid domain name")
+    has_path = parts.path not in ("", "/")
+    url = candidate if ("://" in raw or has_path) else f"https://{host}/"
+    return url, host
+
+
+def _lab_host_allowed(host: str) -> bool:
+    """Loopback / private IPs, localhost and *.test hosts are allowed only in lab mode."""
+    if not get_settings().allow_lab_targets:
+        return False
+    if host in ("localhost",) or host.endswith((".test", ".localhost")):
+        return True
+    import ipaddress
+
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return ip.is_loopback or ip.is_private
+
+
+def is_official_host(host: str) -> bool:
+    return any(host == s or host.endswith("." + s) for s in OFFICIAL_SUFFIXES)
+
+
+def _host(url: str | None) -> str:
+    try:
+        return (urlsplit(url or "").hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+# --- state -------------------------------------------------------------------------------------
+
+
+class ScanState(TypedDict, total=False):
+    target: str
+    url: str
+    domain: str
+    scan_id: str
+    findings: Annotated[list[Finding], operator.add]
+    verdict: dict[str, Any] | None
+
+
+class HuntState(TypedDict, total=False):
+    scan_id: str
+    findings: Annotated[list[Finding], operator.add]
+
+
+class TwinsState(TypedDict, total=False):
+    scan_id: str
+    domain: str
+    findings: Annotated[list[Finding], operator.add]
+
+
+@dataclass
+class _Run:
+    scan_id: str
+    store: Store
+    sinks: list[Sink]
+    ctx: AgentContext
+    registry: Registry
+
+    @property
+    def settings(self) -> Settings:
+        assert self.ctx.settings is not None
+        return self.ctx.settings
+
+    def emitter(self) -> Emitter:
+        return Emitter(self.scan_id, "orchestrator", self.sinks)
+
+
+def _retry(agent: str, url: str | None, summary: str) -> Finding:
+    """A retry_later finding: a timeout, a failure, or a missing agent. Never 'clean'."""
+    return Finding(agent=agent, kind="retry_later", severity=0, summary=summary, url=url)
+
+
+async def _run_agent(
+    run: _Run, name: str, *, arg: str, url: str | None, emit: Emitter
+) -> list[Finding]:
+    """Run one named agent under its time limit. Never raises."""
+    child = emit.child(name)
+    cls = run.registry.get(name)
+    if cls is None:
+        await child.status("skipped", f"{name} is not available in this build")
+        return [_retry(name, url, f"{name} is not available in this build; retry later.")]
+    try:
+        agent = cls(run.ctx)
+    except Exception as e:  # noqa: BLE001
+        log.exception("agent %s failed to start", name)
+        await child.error(f"could not start ({type(e).__name__})")
+        await child.status("failed", type(e).__name__)
+        return [_retry(name, url, f"{name} could not start ({type(e).__name__}); retry later.")]
+    findings = await run_with_limits(agent, arg, child, run.settings.agent_time_limit_s)
+    for f in findings:
+        if f.url == arg:  # keep the record pointing at the page, not at a JSON payload
+            f.url = url
+    return findings
+
+
+async def _hunt_with_limits(
+    run: _Run, cls: type, seeds: list[str], max_queries: int, child: Emitter
+) -> list[Finding]:
+    await child.status("running")
+    try:
+        agent = cls(run.ctx)
+        found = await asyncio.wait_for(
+            agent.hunt(seeds, child, max_queries), timeout=run.settings.agent_time_limit_s
+        )
+    except TimeoutError:
+        await child.error("time limit reached")
+        await child.status("failed", "timed out")
+        return [_retry("hunter", None, "Hunter ran out of time; retry later.")]
+    except Exception as e:  # noqa: BLE001
+        log.exception("hunter failed")
+        await child.error(f"{type(e).__name__}: {e}")
+        await child.status("failed", type(e).__name__)
+        return [_retry("hunter", None, f"Hunter failed ({type(e).__name__}); retry later.")]
+    for f in found:
+        await child.finding(f)
+    await child.status("done", f"{len(found)} finding(s)")
+    return list(found)
+
+
+async def _persist(run: _Run, findings: list[Finding], emit: Emitter) -> None:
+    if not findings:
+        return
+    try:
+        await run.store.add_findings(run.scan_id, findings)
+    except Exception as e:  # noqa: BLE001 - losing the DB write must not stop the scan
+        log.exception("could not save findings")
+        await emit.error(f"could not save {len(findings)} finding(s) ({type(e).__name__})")
+
+
+def _final_verdict(state: ScanState) -> Verdict:
+    """The translator's verdict. If the translator did not finish, the verdict is 'unknown'."""
+    findings = list(state.get("findings", []))
+    report = next((f for f in reversed(findings) if f.kind == "report"), None)
+    raw = report.data.get("verdict") if report is not None else None
+    if isinstance(raw, Verdict):
+        return raw
+    if isinstance(raw, dict):
+        try:
+            return Verdict.model_validate(raw)
+        except ValueError:
+            log.warning("translator verdict did not validate; using unknown")
+    return Verdict(
+        target=state.get("domain", ""),
+        risk_score=0,
+        level="unknown",
+        headline="No verdict: the report step did not finish. Retry later.",
+        findings=findings,
+    )
+
+
+async def _mark_red(run: _Run, domain: str, verdict: Verdict, emit: Emitter) -> None:
+    """Watchlist upsert on every red verdict; alert only when the site was not already listed as compromised.
+
+    The watchlist holds confirmed compromised *official* sites only: lab targets and other hosts never enter it.
+    """
+    if not is_official_host(domain):
+        await emit.emit("log", f"{domain} is not an official domain: not added to the watchlist")
+        return
+    prev = await run.store.get_watch(domain)
+    was = bool(prev and prev.get("still_compromised"))
+    await run.store.upsert_watchlist(domain, still_compromised=True, last_scan_id=run.scan_id)
+    if was:
+        return
+    sent = await alerts.notify(
+        verdict.model_dump(mode="json"), {"id": run.scan_id, "domain": domain}, settings=run.settings
+    )
+    if sent:
+        await emit.emit("log", "Telegram alert sent")
+
+
+def _top_official_suspects(findings: Iterable[Finding], limit: int = MAX_CONFIRMED) -> list[Finding]:
+    cands = [
+        f for f in findings
+        if f.kind == "suspect_url" and f.url and is_official_host(_host(f.url))
+    ]
+    cands.sort(key=lambda f: f.severity, reverse=True)
+    seen: set[str] = set()
+    out: list[Finding] = []
+    for f in cands:
+        if f.url in seen:
+            continue
+        seen.add(f.url or "")
+        out.append(f)
+        if len(out) >= limit:
+            break
+    return out
+
+
+# --- graphs ------------------------------------------------------------------------------------
+
+
+def build_scan_graph(run: _Run) -> Any:
+    emit = run.emitter()
+
+    async def prepare(state: ScanState) -> dict[str, Any]:
+        url, domain = normalize_target(state["target"])
+        await emit.step(f"Target normalised to {domain}", url=url, domain=domain)
+        return {"url": url, "domain": domain}
+
+    async def chameleon(state: ScanState) -> dict[str, Any]:
+        found = await _run_agent(run, "chameleon", arg=state["url"], url=state["url"], emit=emit)
+        await _persist(run, found, emit)
+        return {"findings": found}
+
+    async def librarian(state: ScanState) -> dict[str, Any]:
+        found = await _run_agent(run, "librarian", arg=state["domain"], url=state["domain"], emit=emit)
+        await _persist(run, found, emit)
+        return {"findings": found}
+
+    async def locksmith(state: ScanState) -> dict[str, Any]:
+        found = await _run_agent(run, "locksmith", arg=state["domain"], url=state["domain"], emit=emit)
+        await _persist(run, found, emit)
+        return {"findings": found}
+
+    async def translator(state: ScanState) -> dict[str, Any]:
+        payload = json.dumps(
+            {
+                "target": state["domain"],
+                "scan_id": run.scan_id,
+                "findings": [f.model_dump(mode="json") for f in state.get("findings", [])],
+            },
+            ensure_ascii=False,
+            default=str,
+        )
+        found = await _run_agent(run, "translator", arg=payload, url=state["domain"], emit=emit)
+        await _persist(run, found, emit)
+        return {"findings": found}
+
+    async def finish(state: ScanState) -> dict[str, Any]:
+        verdict = _final_verdict(state)
+        await run.store.finish_scan(
+            run.scan_id,
+            risk_score=verdict.risk_score,
+            level=verdict.level,
+            headline=verdict.headline,
+            status="done",
+        )
+        if verdict.level == "red":
+            await _mark_red(run, state["domain"], verdict, emit)
+        await emit.emit("verdict", verdict.headline, **verdict.model_dump(mode="json"))
+        return {"verdict": verdict.model_dump(mode="json")}
+
+    g: StateGraph = StateGraph(ScanState)
+    g.add_node("prepare", prepare)
+    g.add_node("chameleon", chameleon)
+    g.add_node("librarian", librarian)
+    g.add_node("locksmith", locksmith)
+    g.add_node("translator", translator)
+    g.add_node("finish", finish)
+    g.add_edge(START, "prepare")
+    for name in CHECKERS:
+        g.add_edge("prepare", name)
+    g.add_edge(list(CHECKERS), "translator")  # join: waits for all three
+    g.add_edge("translator", "finish")
+    g.add_edge("finish", END)
+    return g.compile()
+
+
+def build_hunt_graph(run: _Run, seeds: list[str], max_queries: int) -> Any:
+    emit = run.emitter()
+
+    async def hunt(state: HuntState) -> dict[str, Any]:
+        cls = run.registry.get("hunter")
+        child = emit.child("hunter")
+        if cls is None:
+            found = [_retry("hunter", None, "Hunter is not available in this build; retry later.")]
+        else:
+            found = await _hunt_with_limits(run, cls, seeds, max_queries, child)
+        await _persist(run, found, emit)
+        return {"findings": found}
+
+    async def confirm(state: HuntState) -> dict[str, Any]:
+        suspects = _top_official_suspects(state.get("findings", []))
+        if not suspects:
+            await emit.step("No official suspects to confirm")
+            return {}
+        new: list[Finding] = []
+        for s in suspects:
+            await emit.step(f"Confirming {s.url} with Chameleon", url=s.url)
+            found = await _run_agent(run, "chameleon", arg=s.url or "", url=s.url, emit=emit)
+            await _persist(run, found, emit)
+            new.extend(found)
+        return {"findings": new}
+
+    async def summary(state: HuntState) -> dict[str, Any]:
+        findings = list(state.get("findings", []))
+        suspects = sum(1 for f in findings if f.kind == "suspect_url")
+        confirmed = {_host(f.url) for f in findings if f.kind in CONFIRMED_KINDS and f.url}
+        headline = (
+            f"Hunt: {suspects} suspect(s) found, {len(confirmed)} site(s) confirmed as compromised"
+        )
+        await run.store.finish_scan(run.scan_id, risk_score=None, level="unknown", headline=headline)
+        await emit.step(headline)
+        return {}
+
+    g: StateGraph = StateGraph(HuntState)
+    g.add_node("hunt", hunt)
+    g.add_node("confirm", confirm)
+    g.add_node("summary", summary)
+    g.add_edge(START, "hunt")
+    g.add_edge("hunt", "confirm")
+    g.add_edge("confirm", "summary")
+    g.add_edge("summary", END)
+    return g.compile()
+
+
+def build_twins_graph(run: _Run) -> Any:
+    emit = run.emitter()
+
+    async def twins(state: TwinsState) -> dict[str, Any]:
+        if run.registry.get("twin_hunter") is None:
+            await emit.step("Twin Hunter is not available in this build; skipped")
+            return {}
+        found = await _run_agent(
+            run, "twin_hunter", arg=state["domain"], url=state["domain"], emit=emit
+        )
+        await _persist(run, found, emit)
+        return {"findings": found}
+
+    async def summary(state: TwinsState) -> dict[str, Any]:
+        findings = list(state.get("findings", []))
+        lookalikes = sum(1 for f in findings if f.kind == "lookalike_domain")
+        headline = f"Twin hunt for {state['domain']}: {lookalikes} lookalike domain(s) found"
+        await run.store.finish_scan(run.scan_id, risk_score=None, level="unknown", headline=headline)
+        await emit.step(headline)
+        return {}
+
+    g: StateGraph = StateGraph(TwinsState)
+    g.add_node("twins", twins)
+    g.add_node("summary", summary)
+    g.add_edge(START, "twins")
+    g.add_edge("twins", "summary")
+    g.add_edge("summary", END)
+    return g.compile()
+
+
+# --- runners -----------------------------------------------------------------------------------
+
+
+async def _live_browser(pool: Any) -> Any:
+    if pool is None:
+        return None
+    try:
+        return pool if await pool.available() else None
+    except Exception:  # noqa: BLE001 - an unreachable desktop means HTTP-only, never a crash
+        return None
+
+
+async def _make_run(
+    scan_id: str, store: Store, sinks: Iterable[Sink], ctx: AgentContext, registry: Registry | None
+) -> _Run:
+    pool = ctx.extra.get("browser_pool")
+    browser = await _live_browser(pool) if pool is not None else ctx.browser
+    run = _Run(scan_id, store, list(sinks), replace(ctx, browser=browser), registry or default_registry)
+    if browser is None:
+        await run.emitter().step("No live desktop available: HTTP-only checks for this run")
+    return run
+
+
+async def _execute(run: _Run, graph: Any, state: dict[str, Any]) -> str:
+    emit = run.emitter()
+    await emit.status("running")
+    try:
+        await graph.ainvoke(state)
+        await emit.status("done")
+    except Exception as e:  # noqa: BLE001 - a graph bug marks the scan failed; the API stays up
+        log.exception("scan %s failed", run.scan_id)
+        await emit.error(f"{type(e).__name__}: {e}")
+        try:
+            await run.store.finish_scan(
+                run.scan_id,
+                risk_score=None,
+                level="unknown",
+                headline=f"Scan failed ({type(e).__name__}); retry later.",
+                status="failed",
+            )
+        except Exception:  # noqa: BLE001
+            log.exception("could not mark scan %s failed", run.scan_id)
+        await emit.status("failed", type(e).__name__)
+    return run.scan_id
+
+
+async def create_scan_row(store: Store, *, target: str, domain: str, kind: str = "scan") -> str:
+    """Create the scans row (and the domains row for real scans) and return the new scan id."""
+    scan_id = str(uuid.uuid4())
+    await store.create_scan(scan_id=scan_id, domain=domain, target=target, kind=kind)
+    if kind == "scan":
+        await store.upsert_domain(domain)
+    return scan_id
+
+
+async def run_scan(
+    target: str,
+    *,
+    store: Store,
+    sinks: Iterable[Sink],
+    ctx: AgentContext,
+    scan_id: str | None = None,
+    registry: Registry | None = None,
+) -> str:
+    """Scan one URL or domain end to end. Returns the scan id. Never raises for agent failures."""
+    url, domain = normalize_target(target)
+    sid = scan_id or await create_scan_row(store, target=target, domain=domain, kind="scan")
+    run = await _make_run(sid, store, sinks, ctx, registry)
+    graph = build_scan_graph(run)
+    state: ScanState = {"target": target, "url": url, "domain": domain, "scan_id": sid, "findings": []}
+    return await _execute(run, graph, dict(state))
+
+
+async def run_hunt(
+    seeds: Iterable[str] = (),
+    *,
+    store: Store,
+    sinks: Iterable[Sink],
+    ctx: AgentContext,
+    max_queries: int = 8,
+    scan_id: str | None = None,
+    registry: Registry | None = None,
+) -> str:
+    seed_list = [s.strip() for s in seeds if s and s.strip()]
+    label = "hunt: " + (", ".join(seed_list) if seed_list else "default seeds")
+    sid = scan_id or await create_scan_row(store, target=label, domain="hunt", kind="hunt")
+    run = await _make_run(sid, store, sinks, ctx, registry)
+    graph = build_hunt_graph(run, seed_list, max_queries)
+    return await _execute(run, graph, {"scan_id": sid, "findings": []})
+
+
+async def run_twins(
+    domain: str,
+    *,
+    store: Store,
+    sinks: Iterable[Sink],
+    ctx: AgentContext,
+    scan_id: str | None = None,
+    registry: Registry | None = None,
+) -> str:
+    _, host = normalize_target(domain)
+    sid = scan_id or await create_scan_row(store, target=host, domain=host, kind="twins")
+    run = await _make_run(sid, store, sinks, ctx, registry)
+    graph = build_twins_graph(run)
+    return await _execute(run, graph, {"scan_id": sid, "domain": host, "findings": []})
+
+
+def make_context(
+    settings: Settings | None = None, llm: LLM | None = None, browser_pool: Any = None
+) -> AgentContext:
+    """Base context shared by all runs. `browser_pool` is resolved per run (None = HTTP-only)."""
+    s = settings if settings is not None else get_settings()
+    return AgentContext(settings=s, llm=llm if llm is not None else LLM(s), extra={"browser_pool": browser_pool})
+
+
+def load_browser_pool(settings: Settings) -> Any:
+    """tools.browser.BrowserPool, or None when that module cannot be imported."""
+    try:
+        from tools.browser import BrowserPool
+    except Exception as e:  # noqa: BLE001
+        log.warning("browser tools unavailable (%s); scans run HTTP-only", type(e).__name__)
+        return None
+    return BrowserPool(settings)
+
+
+__all__: list[str] = [
+    "CHECKERS",
+    "CONFIRMED_KINDS",
+    "build_hunt_graph",
+    "build_scan_graph",
+    "build_twins_graph",
+    "create_scan_row",
+    "is_official_host",
+    "load_browser_pool",
+    "make_context",
+    "normalize_target",
+    "run_hunt",
+    "run_scan",
+    "run_twins",
+]

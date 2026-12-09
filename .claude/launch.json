@@ -1,0 +1,44 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "api",
+      "runtimeExecutable": "powershell",
+      "runtimeArgs": [
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "scripts/py.ps1",
+        "-m",
+        "apps.api.kavach_api.cli",
+        "serve",
+        "--port",
+        "8001"
+      ],
+      "port": 8001,
+      "env": {
+        "ALLOW_LAB_TARGETS": "true",
+        "BROWSER_URL_ALIASES": "127.0.0.1:8088=lab.kavach.test:8088",
+        "BROWSER_WS_ENDPOINTS": "ws://127.0.0.1:3001/",
+        "NOVNC_URLS": "http://127.0.0.1:6081/vnc.html?autoconnect=1&view_only=1&resize=scale"
+      },
+      "autoPort": false
+    },
+    {
+      "name": "web",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "--dir",
+        "apps/web",
+        "dev",
+        "--port",
+        "3000"
+      ],
+      "port": 3000,
+      "env": {
+        "NEXT_PUBLIC_API_URL": "http://localhost:8001"
+      }
+    }
+  ]
+}

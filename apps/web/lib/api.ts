@@ -1,0 +1,178 @@
+import { useEffect, useState } from "react";
+import type { Desktop, Event, Scan, ScanDetail, Stats, WatchItem } from "./types";
+
+export const API = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
+
+export class ApiError extends Error {}
+
+export function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (init?.body !== undefined) headers["Content-Type"] = "application/json";
+
+  let res: Response;
+  try {
+    res = await fetch(`${API}${path}`, { cache: "no-store", ...init, headers });
+  } catch {
+    throw new ApiError(`API offline (cannot reach ${API})`);
+  }
+  if (!res.ok) throw new ApiError(`API error ${res.status} on ${path}`);
+  return (await res.json()) as T;
+}
+
+// ---- Scans and hunts -------------------------------------------------------
+
+export function startScan(target: string): Promise<{ scan_id: string }> {
+  return request("/api/scans", { method: "POST", body: JSON.stringify({ target }) });
+}
+
+export function startHunt(opts: { seeds?: string[]; max_queries?: number }): Promise<{ scan_id: string }> {
+  return request("/api/hunts", { method: "POST", body: JSON.stringify(opts) });
+}
+
+export function listScans(): Promise<Scan[]> {
+  return request("/api/scans");
+}
+
+export function getScan(id: string): Promise<ScanDetail> {
+  return request(`/api/scans/${encodeURIComponent(id)}`);
+}
+
+export function getEvents(id: string): Promise<Event[]> {
+  return request(`/api/scans/${encodeURIComponent(id)}/events`);
+}
+
+// ---- Watchlist, stats, desktops -------------------------------------------
+
+export function getWatchlist(): Promise<WatchItem[]> {
+  return request("/api/watchlist");
+}
+
+export function getStats(): Promise<Stats> {
+  return request("/api/stats");
+}
+
+export function getDesktops(): Promise<Desktop[]> {
+  return request("/api/desktops");
+}
+
+// ---- Plain URLs (open in browser / iframe) --------------------------------
+
+// The API serves files under the evidence dir only. Accepts a relative path
+// ("scan_id/shot.png") or an absolute one containing ".../evidence/...".
+export function evidenceUrl(path: string): string {
+  let clean = path.replace(/\\/g, "/");
+  const marker = clean.lastIndexOf("evidence/");
+  if (marker >= 0) clean = clean.slice(marker + "evidence/".length);
+  clean = clean.replace(/^\/+/, "");
+  return `${API}/api/evidence/${clean.split("/").map(encodeURIComponent).join("/")}`;
+}
+
+export function reportUrl(id: string, format: "pdf" | "html"): string {
+  return `${API}/api/reports/${encodeURIComponent(id)}.${format}`;
+}
+
+export function stixUrl(id: string): string {
+  return `${API}/api/stix/${encodeURIComponent(id)}`;
+}
+
+// ---- Live events over WebSocket -------------------------------------------
+
+export type ConnectionStatus = "connecting" | "open" | "closed";
+
+interface Buffer {
+  scanId: string;
+  list: Event[];
+  status: ConnectionStatus;
+}
+
+const EMPTY: Event[] = [];
+
+/**
+ * Subscribes to /api/ws/scans/{id}. The server sends the backlog on connect, so events are
+ * deduplicated by id. Reconnects with capped exponential backoff; never throws when the API
+ * is offline (status becomes "closed" and retries continue).
+ */
+export function useScanEvents(scanId: string): { events: Event[]; status: ConnectionStatus } {
+  // State is keyed by scanId so a route change starts from an empty buffer
+  // without calling setState synchronously inside the effect.
+  const [buf, setBuf] = useState<Buffer>({ scanId: "", list: EMPTY, status: "connecting" });
+
+  useEffect(() => {
+    if (!scanId) return;
+
+    let ws: WebSocket | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let attempt = 0;
+    let stopped = false;
+
+    const patch = (status: ConnectionStatus) =>
+      setBuf((prev) => ({
+        scanId,
+        list: prev.scanId === scanId ? prev.list : EMPTY,
+        status,
+      }));
+
+    const accept = (incoming: Event[]) =>
+      setBuf((prev) => {
+        const base = prev.scanId === scanId ? prev : { scanId, list: EMPTY, status: prev.status };
+        const known = new Set(base.list.map((e) => e.id));
+        const fresh = incoming.filter((e) => e && typeof e.id === "string" && !known.has(e.id));
+        if (fresh.length === 0) return base;
+        return { ...base, list: [...base.list, ...fresh] };
+      });
+
+    const scheduleReconnect = () => {
+      if (stopped) return;
+      const delay = Math.min(1000 * 2 ** attempt, 15000);
+      attempt += 1;
+      timer = setTimeout(() => {
+        patch("connecting");
+        connect();
+      }, delay);
+    };
+
+    const connect = () => {
+      if (stopped) return;
+      const wsBase = API.replace(/^http/i, "ws");
+      try {
+        ws = new WebSocket(`${wsBase}/api/ws/scans/${encodeURIComponent(scanId)}`);
+      } catch {
+        patch("closed");
+        scheduleReconnect();
+        return;
+      }
+      ws.onopen = () => {
+        attempt = 0;
+        patch("open");
+      };
+      ws.onmessage = (msg) => {
+        try {
+          const parsed: unknown = JSON.parse(String(msg.data));
+          accept(Array.isArray(parsed) ? (parsed as Event[]) : [parsed as Event]);
+        } catch {
+          // Ignore malformed frames; the next valid event keeps the feed going.
+        }
+      };
+      ws.onclose = () => {
+        if (stopped) return;
+        patch("closed");
+        scheduleReconnect();
+      };
+    };
+
+    connect();
+
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      ws?.close();
+    };
+  }, [scanId]);
+
+  if (buf.scanId !== scanId) return { events: EMPTY, status: "connecting" };
+  return { events: buf.list, status: buf.status };
+}

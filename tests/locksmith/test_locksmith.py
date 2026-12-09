@@ -1,0 +1,235 @@
+"""Locksmith tests. Offline: tools are monkeypatched, the LLM is FakeLLM."""
+
+from __future__ import annotations
+
+import pytest
+
+from agents.core import FakeLLM, LLMError, Settings, null_emitter
+from agents.core.base import AgentContext
+from agents.locksmith import outdated, signatures
+from agents.locksmith.agent import LocksmithAgent
+from tools.models import CertName, DnsInfo, FetchResult, Fingerprint
+
+DOMAIN = "examplecollege.ac.in"
+HOME = f"https://{DOMAIN}/"
+SECURE_HEADERS = {
+    "Strict-Transport-Security": "max-age=31536000",
+    "Content-Security-Policy": "default-src 'self'",
+    "X-Frame-Options": "SAMEORIGIN",
+    "X-Content-Type-Options": "nosniff",
+}
+
+
+class World:
+    """Scripted replacements for the passive tools. Records every HTTP fetch."""
+
+    def __init__(self, names=(), dns=None, pages=None, home_headers=None, home_timeout=False, fp=None):
+        self.names = list(names)
+        self.dns = dns or {}
+        self.pages = pages or {}
+        self.home_headers = SECURE_HEADERS if home_headers is None else home_headers
+        self.home_timeout = home_timeout
+        self.fp = fp or Fingerprint(url=HOME)
+        self.fetched: list[str] = []
+
+    def install(self, monkeypatch):
+        async def cert_names(domain):
+            return [CertName(name=n) for n in self.names]
+
+        async def resolve_many(names, concurrency=10):
+            return [self.dns.get(n, DnsInfo(name=n, a=["192.0.2.1"])) for n in names]
+
+        async def fetch(url, profile="desktop", **kw):
+            self.fetched.append(url)
+            if url == HOME:
+                return FetchResult(
+                    url=url, profile=profile, status=None if self.home_timeout else 200,
+                    headers=self.home_headers, html="", timed_out=self.home_timeout,
+                    error="timeout" if self.home_timeout else None,
+                )
+            host = url.removeprefix("https://").rstrip("/")
+            return FetchResult(url=url, profile=profile, status=200, html=self.pages.get(host, ""))
+
+        async def fingerprint(url):
+            return self.fp
+
+        monkeypatch.setattr("tools.crtsh.cert_names", cert_names)
+        monkeypatch.setattr("tools.dns.resolve_many", resolve_many)
+        monkeypatch.setattr("tools.http.fetch", fetch)
+        monkeypatch.setattr("tools.fingerprint.fingerprint", fingerprint)
+
+
+def make_agent(tmp_path, llm=None) -> LocksmithAgent:
+    ctx = AgentContext(settings=Settings(data_dir=tmp_path), llm=llm or FakeLLM())
+    return LocksmithAgent(ctx)
+
+
+def kinds(findings):
+    return [f.kind for f in findings]
+
+
+def by_kind(findings, kind):
+    return [f for f in findings if f.kind == kind]
+
+
+@pytest.fixture(autouse=True)
+def default_world(monkeypatch):
+    World().install(monkeypatch)
+
+
+async def test_gambling_subdomain_is_flagged_and_never_fetched(tmp_path, monkeypatch):
+    world = World(
+        names=[f"satta-matka.{DOMAIN}", f"www.{DOMAIN}"],
+        dns={f"satta-matka.{DOMAIN}": DnsInfo(name=f"satta-matka.{DOMAIN}", a=["192.0.2.9"])},
+    )
+    world.install(monkeypatch)
+    findings = await make_agent(tmp_path).run(DOMAIN, null_emitter())
+
+    sus = by_kind(findings, "suspicious_subdomain")
+    assert len(sus) == 1
+    assert sus[0].severity == 75
+    assert sus[0].data == {"name": f"satta-matka.{DOMAIN}", "term": "satta"}
+    assert not any("satta" in u for u in world.fetched)
+    assert kinds(findings)[-1] == "entry_point"
+
+
+async def test_dangling_cname_via_nxdomain(tmp_path, monkeypatch):
+    blog = f"blog.{DOMAIN}"
+    world = World(
+        names=[blog],
+        dns={blog: DnsInfo(name=blog, cname=["old-site.github.io."], nxdomain=True)},
+    )
+    world.install(monkeypatch)
+    findings = await make_agent(tmp_path).run(DOMAIN, null_emitter())
+
+    dang = by_kind(findings, "dangling_subdomain")
+    assert len(dang) == 1
+    assert dang[0].severity == 85
+    assert dang[0].data["method"] == "nxdomain"
+    assert dang[0].data["provider"] == "GitHub Pages"
+    assert blog not in " ".join(world.fetched)  # NXDOMAIN needs no GET
+
+
+async def test_dangling_cname_via_fingerprint_text(tmp_path, monkeypatch):
+    news = f"news.{DOMAIN}"
+    world = World(
+        names=[news],
+        dns={news: DnsInfo(name=news, cname=["gone-app.azurewebsites.net."], a=["192.0.2.7"])},
+        pages={news: "<h1>404 Web Site not found.</h1>"},
+    )
+    world.install(monkeypatch)
+    findings = await make_agent(tmp_path).run(DOMAIN, null_emitter())
+
+    dang = by_kind(findings, "dangling_subdomain")
+    assert len(dang) == 1
+    assert dang[0].data["method"] == "fingerprint"
+    assert dang[0].data["provider"] == "Azure App Service"
+    assert dang[0].severity == 85
+
+
+async def test_live_third_party_host_is_not_dangling(tmp_path, monkeypatch):
+    news = f"news.{DOMAIN}"
+    world = World(
+        names=[news],
+        dns={news: DnsInfo(name=news, cname=["live-app.azurewebsites.net."], a=["192.0.2.7"])},
+        pages={news: "<h1>Welcome to the news portal</h1>"},
+    )
+    world.install(monkeypatch)
+    findings = await make_agent(tmp_path).run(DOMAIN, null_emitter())
+    assert not by_kind(findings, "dangling_subdomain")
+    assert kinds(findings) == ["clean"]
+
+
+@pytest.mark.parametrize(
+    ("version", "severity"),
+    [("5.8.1", 70), ("6.3.2", 50), ("6.4.2", None)],
+)
+async def test_outdated_wordpress(tmp_path, monkeypatch, version, severity):
+    world = World(fp=Fingerprint(url=HOME, cms="wordpress", cms_version=version))
+    world.install(monkeypatch)
+    findings = await make_agent(tmp_path).run(DOMAIN, null_emitter())
+
+    old = by_kind(findings, "outdated_software")
+    if severity is None:
+        assert not old
+        assert kinds(findings) == ["clean"]
+    else:
+        assert len(old) == 1
+        assert old[0].severity == severity
+        assert old[0].data == {"cms": "wordpress", "version": version, "min_safe": "6.4"}
+
+
+def test_outdated_table_and_gambling_terms():
+    assert outdated.assess("joomla", "4.3.9") is not None
+    assert outdated.assess("drupal", "10.1") is None
+    assert outdated.assess("laravel", "1.0") is None
+    assert outdated.assess("wordpress", None) is None
+    assert signatures.gambling_term("judiciary.examplecollege.ac.in") is None
+    assert signatures.gambling_term("betaportal.examplecollege.ac.in") is None
+    assert signatures.gambling_term("bet365.examplecollege.ac.in") == "bet"
+    assert signatures.gambling_term("dpboss-live.examplecollege.ac.in") == "dpboss"
+
+
+async def test_entry_point_ranking_falls_back_to_rules(tmp_path, monkeypatch):
+    class DownLLM(FakeLLM):
+        async def judge(self, *a, **kw):  # type: ignore[override]
+            raise LLMError("all models failed")
+
+    blog = f"blog.{DOMAIN}"
+    world = World(
+        names=[blog],
+        dns={blog: DnsInfo(name=blog, cname=["old.github.io."], nxdomain=True)},
+        fp=Fingerprint(url=HOME, cms="joomla", cms_version="3.9.0"),
+        home_headers={},
+    )
+    world.install(monkeypatch)
+    findings = await make_agent(tmp_path, llm=DownLLM()).run(DOMAIN, null_emitter())
+
+    entry = by_kind(findings, "entry_point")
+    assert len(entry) == 1
+    assert entry[0].severity == 80  # top rule likelihood 0.9, capped at 80
+    ranked = entry[0].data["ranked"]
+    assert ranked[0]["vector"].startswith("Unclaimed host")
+    likelihoods = [r["likelihood"] for r in ranked]
+    assert likelihoods == sorted(likelihoods, reverse=True)
+    assert entry[0].data["source"] == "rules"
+    assert entry[0].data["header_gaps"] == [
+        "strict-transport-security",
+        "content-security-policy",
+        "x-frame-options",
+        "x-content-type-options",
+    ]
+
+
+async def test_entry_point_uses_ai_ranking_when_available(tmp_path, monkeypatch):
+    world = World(fp=Fingerprint(url=HOME, cms="wordpress", cms_version="5.0"))
+    world.install(monkeypatch)
+    llm = FakeLLM(
+        answers={
+            "EntryPoints": {
+                "ranked": [
+                    {"vector": "Outdated WordPress plugins", "likelihood": 0.55, "why": "old", "fix": "update"},
+                    {"vector": "Stale admin account", "likelihood": 0.3, "why": "x", "fix": "rotate"},
+                ]
+            }
+        }
+    )
+    findings = await make_agent(tmp_path, llm=llm).run(DOMAIN, null_emitter())
+
+    entry = by_kind(findings, "entry_point")[0]
+    assert entry.severity == 55
+    assert entry.data["source"] == "ai"
+    assert entry.data["ranked"][0]["vector"] == "Outdated WordPress plugins"
+
+
+async def test_timeout_is_retry_later_not_clean(tmp_path, monkeypatch):
+    world = World(home_timeout=True)
+    world.install(monkeypatch)
+    findings = await make_agent(tmp_path).run(DOMAIN, null_emitter())
+    assert kinds(findings) == ["retry_later"]
+
+
+async def test_nothing_found_is_clean(tmp_path, monkeypatch):
+    findings = await make_agent(tmp_path).run(DOMAIN, null_emitter())
+    assert kinds(findings) == ["clean"]
+    assert findings[0].severity == 0

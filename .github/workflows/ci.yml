@@ -1,0 +1,96 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python (ruff, mypy, pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      # The plan targets Python 3.15. If 3.15 is not available on the runner yet, fall back to 3.14
+      # (the floor in pyproject.toml). UV_PYTHON then overrides .python-version for every later uv step.
+      - name: Pick Python (3.15, falling back to 3.14)
+        run: |
+          if uv python install 3.15; then
+            v=3.15
+          else
+            echo "Python 3.15 not available on this runner; falling back to 3.14"
+            uv python install 3.14
+            v=3.14
+          fi
+          echo "UV_PYTHON=$v" >> "$GITHUB_ENV"
+          echo "Using Python $v"
+
+      - name: Sync dependencies
+        run: uv sync --frozen
+
+      - name: Lint
+        run: uv run ruff check .
+
+      - name: Type check (non-blocking)
+        run: uv run mypy agents tools apps || true
+
+      - name: Tests
+        run: uv run pytest -q
+
+  web:
+    name: Web (lint, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+
+      # Reads the pnpm version from the packageManager field in apps/web/package.json.
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: apps/web/package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Build
+        run: pnpm build
+
+  docker:
+    name: Docker images (build only, no push)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build desktop image
+        run: |
+          if [ -f infra/desktop/Dockerfile ]; then
+            docker build -t kavach-desktop:ci infra/desktop
+          else
+            echo "infra/desktop/Dockerfile not present; skipping"
+          fi
+
+      - name: Build lab image
+        run: |
+          if [ -f lab/Dockerfile ]; then
+            docker build -t kavach-lab:ci lab
+          else
+            echo "lab/Dockerfile not present; skipping"
+          fi

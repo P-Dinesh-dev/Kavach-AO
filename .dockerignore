@@ -1,0 +1,20 @@
+# Keep the build context small (it is sent over SSH to the remote Docker host) and keep secrets out of images.
+.git
+.claude
+.venv
+data
+supabase
+tests
+evals/dataset.jsonl
+**/.env
+**/.env.*
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.ruff_cache
+**/.mypy_cache
+**/node_modules
+**/.next
+apps/web
+lab
+scripts

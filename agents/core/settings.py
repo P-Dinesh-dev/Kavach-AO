@@ -1,0 +1,111 @@
+"""All configuration comes from environment variables / .env. Never hard-code secrets."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=ROOT / ".env", env_file_encoding="utf-8-sig", extra="ignore")
+
+    # Database
+    supabase_url: str = ""
+    supabase_publishable_key: str = ""
+    supabase_secret_key: str = ""
+    database_url: str = ""
+
+    # Models
+    groq_api_key: str = ""
+    gemini_api_key: str = ""
+    openrouter_api_key: str = ""
+    paid_model_api_key: str = ""
+    paid_model_name: str = ""
+    # LiteLLM model ids, in fallback order. Override in .env if a provider changes its list.
+    model_fast: str = "groq/openai/gpt-oss-20b"
+    model_strong: str = "groq/openai/gpt-oss-120b"
+    model_fallbacks: str = (
+        "gemini/gemini-3.5-flash,"
+        "openrouter/nvidia/nemotron-3.5-super-vl:free,"
+        "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free"
+    )
+    embedding_model: str = "gemini/gemini-embedding-001"
+
+    # Tracing
+    langfuse_public_key: str = ""
+    langfuse_secret_key: str = ""
+    langfuse_host: str = "https://cloud.langfuse.com"
+
+    # Search & intel
+    serpapi_api_key: str = ""
+    brave_api_key: str = ""
+    sarvam_api_key: str = ""
+    google_safe_browsing_api_key: str = ""
+    telegram_bot_token: str = ""
+    telegram_chat_id: str = ""
+
+    # Browser desktops (remote Docker on the friend's laptop or the Azure VM).
+    # Comma-separated Playwright server ws endpoints and matching noVNC URLs, one per desktop.
+    browser_ws_endpoints: str = "ws://127.0.0.1:3001/,ws://127.0.0.1:3002/,ws://127.0.0.1:3003/"
+    novnc_urls: str = (
+        "http://127.0.0.1:6081/vnc.html?autoconnect=1&view_only=1&resize=scale,"
+        "http://127.0.0.1:6082/vnc.html?autoconnect=1&view_only=1&resize=scale,"
+        "http://127.0.0.1:6083/vnc.html?autoconnect=1&view_only=1&resize=scale"
+    )
+    # Tunnel address -> name inside the remote Docker network, used only when the remote browser opens a URL.
+    # e.g. "127.0.0.1:8088=lab.kavach.test:8088" for the lab. Empty for real sites.
+    browser_url_aliases: str = ""
+    # Accept loopback/IP and *.test targets (the replica lab). Keep False on any public deployment.
+    allow_lab_targets: bool = False
+    human_typing_delay_ms: int = 90
+    human_mouse_steps: int = 25
+
+    # Limits & politeness
+    per_domain_min_interval_s: float = 2.0
+    http_timeout_s: float = 20.0
+    agent_max_steps: int = 40
+    agent_time_limit_s: int = 240
+
+    # Storage
+    data_dir: Path = ROOT / "data"
+    redis_url: str = "redis://127.0.0.1:6379/0"
+    api_cors_origins: str = "http://localhost:3000"
+
+    @property
+    def evidence_dir(self) -> Path:
+        p = self.data_dir / "evidence"
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+
+    @property
+    def replay_dir(self) -> Path:
+        p = self.data_dir / "replays"
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+
+    @property
+    def cache_dir(self) -> Path:
+        p = self.data_dir / "cache"
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+
+    @property
+    def fallback_models(self) -> list[str]:
+        return [m.strip() for m in self.model_fallbacks.split(",") if m.strip()]
+
+    @property
+    def ws_endpoints(self) -> list[str]:
+        return [u.strip() for u in self.browser_ws_endpoints.split(",") if u.strip()]
+
+    @property
+    def novnc(self) -> list[str]:
+        return [u.strip() for u in self.novnc_urls.split(",") if u.strip()]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

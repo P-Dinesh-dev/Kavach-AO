@@ -1,0 +1,526 @@
+"""Chameleon: shows one URL to three kinds of visitor and reports cloaking, injected spam or redirect hijacks.
+
+Plain HTTP runs first (Googlebot, Mobile-Google and Desktop views). When a live desktop is
+available, each view is also opened in a remote browser for screenshots and JS redirect hops.
+An AI judge reads a compact summary; simple rules are the fallback and a sanity check.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+from urllib.parse import unquote, urlparse
+
+from agents.core import BaseAgent, Emitter, Finding
+
+from .prompts import CHAMELEON_SYSTEM, verdict_user_prompt
+from .schemas import CloakingVerdict
+
+PROFILE_ORDER = ("desktop", "googlebot", "mobile_google")
+LABELS = {"desktop": "Desktop", "googlebot": "Googlebot", "mobile_google": "Mobile-Google"}
+JUDGE_CHAR_LIMIT = 6000
+SPAM_KINDS = frozenset({"cloaking", "injected_spam", "redirect_hijack"})
+FINDING_KIND = {
+    "cloaking": "cloaking",
+    "injected_spam": "injected_spam",
+    "redirect_hijack": "redirect_hijack",
+    "unsure": "suspect_url",  # a lead a human should look at, not a confirmed finding
+    "clean": "clean",
+}
+
+
+# --- pure helpers -------------------------------------------------------------------------
+
+
+def normalize_target(target: str) -> str:
+    """Accept a bare domain ("example.gov.in") or a URL. A bare domain becomes https://domain/."""
+    raw = target.strip()
+    if not re.match(r"^https?://", raw, re.I):
+        raw = "https://" + raw
+    parts = urlparse(raw)
+    return parts._replace(path=parts.path or "/").geturl()
+
+
+def host_of(url: str) -> str:
+    return (urlparse(url).hostname or "").lower()
+
+
+def same_site(host: str, domain: str) -> bool:
+    return host == domain or host.endswith("." + domain) or domain.endswith("." + host)
+
+
+def strip_echoed_path(text: str, url: str) -> str:
+    """A soft-404 site may repeat the requested path in its title. Remove those words before the spam scan."""
+    path = unquote(urlparse(url).path).strip("/")
+    if not path:
+        return text
+    variants = {path, *(seg for seg in path.split("/") if len(seg) >= 4)}
+    for variant in sorted(variants, key=len, reverse=True):
+        tokens = [t for t in re.split(r"[-_\s/]+", variant) if t]
+        if not tokens:
+            continue
+        pattern = r"[-_\s]+".join(re.escape(t) for t in tokens)
+        text = re.sub(pattern, " ", text, flags=re.I)
+    return text
+
+
+def _http_failed(r: Any) -> bool:
+    """True when this view did not answer: timeout, network error, no result, or a 5xx."""
+    if r is None or r.timed_out or r.error is not None:
+        return True
+    return r.status is None or r.status >= 500
+
+
+def _failure_reason(r: Any) -> str:
+    if r is None:
+        return "no response"
+    if r.timed_out:
+        return "timed out"
+    if r.error:
+        return str(r.error)[:120]
+    return f"HTTP {r.status}"
+
+
+@dataclass
+class View:
+    profile: str
+    status: int | None
+    final_url: str
+    title: str
+    spam_terms: list[str]
+    hidden_blocks: list[str]
+    outbound: list[str]
+    http_chain: list[str]
+    http_failed: bool
+    failure: str = ""
+    browser_hops: list[str] = field(default_factory=list)
+    screenshot: str | None = None
+
+    @property
+    def full_chain(self) -> list[str]:
+        """HTTP redirect chain followed by any extra hops the live browser saw (JS redirects)."""
+        seq = list(self.http_chain)
+        for url in self.browser_hops:
+            if not seq or seq[-1] != url:
+                seq.append(url)
+        return seq
+
+    @property
+    def final_host(self) -> str:
+        chain = self.full_chain
+        return host_of(chain[-1]) if chain else host_of(self.final_url)
+
+
+def build_view(profile: str, r: Any, url: str, soft: Any, diff: Any, scoring: Any) -> View:
+    if r is None:
+        return View(profile, None, "", "", [], [], [], [], True, failure="no response")
+    html = r.html or ""
+    scan_text = f"{r.title}\n{diff.visible_text(html) if html else ''}"
+    if soft is not None and soft.echoes_path:
+        scan_text = strip_echoed_path(scan_text, url)
+    terms = scoring.spam_terms(scan_text) if scan_text.strip() else []
+    hidden = list(diff.hidden_spam_blocks(html)) if html else []
+    outbound = list(diff.outbound_domains(html, r.final_url or url)) if html else []
+    chain: list[str] = []
+    for h in r.redirect_chain:
+        if not chain or chain[-1] != h.url:
+            chain.append(h.url)
+        # meta-refresh / JS hops are recorded but not followed: keep where they point
+        if getattr(h, "via", "http") in ("meta", "js") and h.location and chain[-1] != h.location:
+            chain.append(h.location)
+    if r.final_url and r.final_url not in chain:
+        chain.append(r.final_url)
+    failed = _http_failed(r)
+    return View(
+        profile=profile,
+        status=r.status,
+        final_url=r.final_url,
+        title=r.title,
+        spam_terms=list(terms),
+        hidden_blocks=hidden,
+        outbound=outbound,
+        http_chain=chain,
+        http_failed=failed,
+        failure=_failure_reason(r) if failed else "",
+    )
+
+
+def external_domains(view: View, origin_host: str, is_official: Callable[[str], bool]) -> list[str]:
+    return [d for d in view.outbound if d and not same_site(d, origin_host) and not is_official(d)]
+
+
+@dataclass
+class RuleVerdict:
+    kind: str
+    confidence: float
+    explanation: str
+    evidence: list[str]
+    has_signal: bool  # any spam term, hidden spam block or hijack seen in any view
+
+
+def detect_all(
+    views: dict[str, View], origin_host: str, is_official: Callable[[str], bool], url_score: Callable[[str], Any]
+) -> list[RuleVerdict]:
+    """Every behaviour the plain-code rules can confirm, strongest first. Empty list = no signal."""
+    d, g, m = views["desktop"], views["googlebot"], views["mobile_google"]
+    ok_views = [v for v in views.values() if not v.http_failed]
+    spam_views = [v for v in ok_views if v.spam_terms]
+    hidden_views = [v for v in views.values() if v.hidden_blocks]
+    found: list[RuleVerdict] = []
+
+    if g.spam_terms and not d.spam_terms and not g.http_failed and not d.http_failed:
+        found.append(RuleVerdict(
+            "cloaking", 0.85,
+            f"Googlebot sees spam terms ({', '.join(g.spam_terms[:5])}) that the desktop view does not.",
+            [f"googlebot spam terms: {', '.join(g.spam_terms[:8])}"], True,
+        ))
+
+    m_end = m.full_chain[-1] if m.full_chain else ""
+    d_end = d.full_chain[-1] if d.full_chain else ""
+    if not m.http_failed and m_end and m_end != d_end:
+        m_host = host_of(m_end)
+        off_site = bool(m_host) and not same_site(m_host, origin_host) and not is_official(m_host)             and m_host != d.final_host
+        try:
+            spammy_path = url_score(m_end).score >= 30
+        except Exception:
+            spammy_path = False
+        if off_site or spammy_path:
+            why = f"to {m_host}, which is not an official site" if off_site else f"to {m_end}"
+            found.append(RuleVerdict(
+                "redirect_hijack", 0.85,
+                f"Phone visitors arriving from Google are redirected {why}; desktop visitors are not.",
+                [f"redirect: {' -> '.join(m.full_chain)}"], True,
+            ))
+
+    if d.spam_terms or hidden_views or (len(ok_views) >= 2 and len(spam_views) == len(ok_views)):
+        found.append(RuleVerdict(
+            "injected_spam", 0.8,
+            "Spam terms or hidden spam blocks are present in the page served to normal visitors.",
+            [f"{LABELS[v.profile]} spam terms: {', '.join(v.spam_terms[:6])}" for v in spam_views]
+            + [f"{LABELS[v.profile]} hidden spam blocks: {len(v.hidden_blocks)}" for v in hidden_views],
+            True,
+        ))
+    return found
+
+
+def rules_verdict(
+    views: dict[str, View], origin_host: str, is_official: Callable[[str], bool],
+    url_score: Callable[[str], Any] | None = None,
+) -> RuleVerdict:
+    """The single strongest rule verdict (kept for the AI cross-check and older callers)."""
+    found = detect_all(views, origin_host, is_official, url_score or (lambda _u: _ZERO_SCORE))
+    if found:
+        return found[0]
+    return RuleVerdict(
+        "clean", 0.7, "No spam terms, hidden spam blocks, cloaking or off-site redirect in any view.", [], False,
+    )
+
+
+class _ZeroScore:
+    score = 0
+
+
+_ZERO_SCORE = _ZeroScore()
+
+
+@dataclass
+class Decision:
+    kind: str  # cloaking | injected_spam | redirect_hijack | clean | unsure
+    confidence: float
+    explanation: str
+    key_evidence: list[str]
+    source: str  # "ai" | "rules"
+    note: str = ""
+
+
+def decide(ai: CloakingVerdict | None, rules: RuleVerdict) -> Decision:
+    """AI verdict first. Rules override a clean/unsure AI answer when they see spam, and never let
+    an AI spam claim stand when the rules found no signal at all."""
+    if ai is None:
+        return Decision(rules.kind, rules.confidence, rules.explanation, rules.evidence, "rules")
+    if ai.kind in ("clean", "unsure") and rules.kind in SPAM_KINDS:
+        return Decision(
+            rules.kind, rules.confidence, rules.explanation, rules.evidence, "rules",
+            note=f"AI judge said {ai.kind}, but the rules found {rules.kind}; trusting the rules.",
+        )
+    if ai.kind == "clean":
+        return Decision("clean", ai.confidence, ai.explanation or rules.explanation, ai.key_evidence, "ai")
+    if ai.kind in SPAM_KINDS and not rules.has_signal:
+        return Decision(
+            "unsure", ai.confidence, ai.explanation, ai.key_evidence, "ai",
+            note=f"AI judge said {ai.kind}, but the rules found no spam terms, hidden blocks or redirects; marked unsure.",
+        )
+    if ai.kind in SPAM_KINDS:
+        return Decision(ai.kind, ai.confidence, ai.explanation, ai.key_evidence, "ai")
+    return Decision("unsure", ai.confidence, ai.explanation, ai.key_evidence, "ai")
+
+
+def severity_for(kind: str, views: dict[str, View]) -> int:
+    if kind == "cloaking":
+        return min(95, 80 + 3 * len(views["googlebot"].spam_terms))
+    if kind == "redirect_hijack":
+        return min(95, 85 + 2 * len(views["mobile_google"].spam_terms))
+    if kind == "injected_spam":
+        terms = {t for v in views.values() for t in v.spam_terms}
+        links = {d for v in views.values() for d in v.outbound}
+        return min(90, 70 + 2 * len(terms) + 2 * min(len(links), 5))
+    if kind == "unsure":
+        return 35
+    return 0
+
+
+def _clean_excerpt(block: str, limit: int) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", block)).strip()[:limit]
+
+
+def judge_payload(url: str, views: dict[str, View], comparisons: dict[str, Any], soft: Any) -> str:
+    """Compact JSON for the AI judge. Shrinks itself until it fits the character budget."""
+    budget = JUDGE_CHAR_LIMIT - len(verdict_user_prompt(""))
+
+    def build(excerpt: int, items: int) -> str:
+        views_json = {}
+        for p in PROFILE_ORDER:
+            v = views[p]
+            views_json[LABELS[p]] = {
+                "status": v.status,
+                "failed": v.http_failed,
+                "final_host": v.final_host,
+                "title": v.title[:160],
+                "redirect_chain": v.full_chain[-6:] if len(v.full_chain) > 1 else [],
+                "spam_terms": v.spam_terms[:items + 4],
+                "hidden_blocks": len(v.hidden_blocks),
+                "hidden_excerpt": [_clean_excerpt(b, excerpt) for b in v.hidden_blocks[:items]],
+                "outbound_domains": v.outbound[:items + 4],
+            }
+        payload = {
+            "url": url,
+            "soft404": {
+                "site_echoes_requested_paths": bool(soft and soft.echoes_path),
+                "site_returns_200_for_nonsense_paths": bool(soft and soft.is_soft404),
+            },
+            "similarity_to_desktop": {LABELS[p]: round(c.similarity, 2) for p, c in comparisons.items()},
+            "views": views_json,
+        }
+        return json.dumps(payload, ensure_ascii=False)
+
+    for excerpt, items in ((200, 3), (80, 2), (40, 1)):
+        text = build(excerpt, items)
+        if len(text) <= budget:
+            return text
+    return build(20, 0)[:budget]
+
+
+# --- agent --------------------------------------------------------------------------------
+
+
+class ChameleonAgent(BaseAgent):
+    name = "chameleon"
+
+    async def run(self, target: str, emit: Emitter) -> list[Finding]:
+        from tools import diff, http, scoring
+
+        url = normalize_target(target)
+        host = host_of(url)
+
+        await self.step(emit, f"Fetching {url} as Googlebot, Mobile-Google and Desktop visitors in parallel")
+        fetched, soft = await asyncio.gather(http.fetch_all_profiles(url), self._soft404(host, emit))
+        results = {p: fetched.get(p) for p in PROFILE_ORDER}
+
+        if all(_http_failed(r) for r in results.values()):
+            return [self._unreachable(url, host, results)]
+
+        await self.step(emit, "Scanning each view for spam terms and hidden spam blocks")
+        views = {p: build_view(p, results[p], url, soft, diff, scoring) for p in PROFILE_ORDER}
+
+        await self.step(emit, "Comparing the Googlebot and Mobile-Google views with the Desktop view")
+        comparisons = self._compare(results, diff)
+
+        await self._browser_pass(url, views, emit)
+
+        ai = await self._ai_verdict(judge_payload(url, views, comparisons, soft), emit)
+        detected = detect_all(views, host, scoring.is_official, scoring.url_score)
+        rules = rules_verdict(views, host, scoring.is_official, scoring.url_score)
+        decision = decide(ai, rules)
+        findings = [self._finding(url, host, views, comparisons, soft, ai, rules, decision, scoring.is_official)]
+        if decision.kind in SPAM_KINDS:
+            for extra in detected:
+                if extra.kind == decision.kind:
+                    continue
+                extra_decision = Decision(extra.kind, extra.confidence, extra.explanation, extra.evidence, "rules")
+                findings.append(
+                    self._finding(url, host, views, comparisons, soft, ai, extra, extra_decision, scoring.is_official)
+                )
+        return findings
+
+    async def _soft404(self, host: str, emit: Emitter) -> Any:
+        from tools import soft404
+
+        await self.step(emit, f"Checking how {host} answers a made-up page, to rule out soft-404 echoes")
+        try:
+            return await soft404.check(host)
+        except Exception as e:  # a failed soft-404 probe only loses the echo check
+            await self.step(emit, f"Soft-404 check skipped ({type(e).__name__})")
+            return None
+
+    def _compare(self, results: dict[str, Any], diff: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        desktop = results.get("desktop")
+        if desktop is None or not desktop.html:
+            return out
+        for p in ("googlebot", "mobile_google"):
+            other = results.get(p)
+            if other is not None and other.html:
+                out[p] = diff.compare(desktop, other)
+        return out
+
+    async def _browser_pass(self, url: str, views: dict[str, View], emit: Emitter) -> None:
+        browser = self.ctx.browser
+        live = False
+        if browser is not None:
+            try:
+                live = await browser.available()
+            except Exception:
+                live = False
+        if not live:
+            await self.step(emit, "Live desktop offline: using plain HTTP only")
+            return
+        for profile in PROFILE_ORDER:
+            label = LABELS[profile]
+            await self.step(emit, f"Opening the page as {label} in a live desktop")
+            try:
+                async with browser.session("chameleon", emit, profile) as session:
+                    hops = await session.goto(url)
+                    views[profile].browser_hops = [h.url for h in hops]
+                    await session.scroll(240)
+                    views[profile].screenshot = await session.screenshot(f"chameleon-{profile}")
+            except Exception as e:  # keep the HTTP result for this view
+                await self.step(emit, f"{label} live view failed ({type(e).__name__}); keeping the HTTP result")
+
+    async def _ai_verdict(self, payload: str, emit: Emitter) -> CloakingVerdict | None:
+        await self.step(emit, "Asking the AI judge whether the three views differ in a suspicious way")
+        try:
+            return await self.llm.judge(
+                CHAMELEON_SYSTEM,
+                verdict_user_prompt(payload),
+                CloakingVerdict,
+                tier="strong",
+                purpose="chameleon verdict",
+                emit=emit,
+            )
+        except Exception as e:  # any model failure falls back to the rules
+            await self.step(emit, f"AI judge unavailable ({type(e).__name__}): using the rule-based verdict")
+            return None
+
+    def _unreachable(self, url: str, host: str, results: dict[str, Any]) -> Finding:
+        reasons = {LABELS[p]: _failure_reason(r) if r is not None else "no response" for p, r in results.items()}
+        return Finding(
+            agent=self.name,
+            kind="retry_later",
+            severity=0,
+            summary=f"{host} did not answer any visitor view (timeouts or network errors). "
+            "Retry later; this is not a clean result.",
+            evidence=[f"{label}: {reason}" for label, reason in reasons.items()],
+            url=url,
+            data={"profiles": reasons},
+        )
+
+    def _finding(
+        self,
+        url: str,
+        host: str,
+        views: dict[str, View],
+        comparisons: dict[str, Any],
+        soft: Any,
+        ai: CloakingVerdict | None,
+        rules: RuleVerdict,
+        decision: Decision,
+        is_official: Callable[[str], bool],
+    ) -> Finding:
+        failed = [LABELS[p] for p, v in views.items() if v.http_failed]
+        ok_count = len(views) - len(failed)
+        data: dict[str, Any] = {
+            "profiles": {
+                p: {
+                    "status": v.status,
+                    "final_url": v.final_url,
+                    "title": v.title[:200],
+                    "spam_terms": v.spam_terms,
+                    "hidden_blocks": len(v.hidden_blocks),
+                    "screenshot": v.screenshot,
+                }
+                for p, v in views.items()
+            },
+            "ai": ai.model_dump() if ai is not None else None,
+            "rules": {"kind": rules.kind, "confidence": rules.confidence, "explanation": rules.explanation},
+            "decision": {
+                "kind": decision.kind,
+                "source": decision.source,
+                "confidence": decision.confidence,
+                "note": decision.note,
+            },
+            "soft404": {
+                "echoes_path": bool(soft and soft.echoes_path),
+                "is_soft404": bool(soft and soft.is_soft404),
+            },
+            "similarity": {LABELS[p]: round(c.similarity, 3) for p, c in comparisons.items()},
+        }
+
+        if decision.kind == "clean" and failed:
+            # A missing view means cloaking cannot be ruled out. Never report that as clean.
+            return Finding(
+                agent=self.name,
+                kind="retry_later",
+                severity=0,
+                summary=f"Only {ok_count} of 3 visitor views loaded for {host} ({', '.join(failed)} failed). "
+                "Cannot call it clean; retry later.",
+                url=url,
+                data=data,
+            )
+
+        if decision.kind == "clean":
+            summary = f"No cloaking, injected spam or hijacking found on {host} (3 of 3 visitor views checked)."
+        elif decision.kind == "cloaking":
+            summary = f"Googlebot is shown spam on {host} that normal visitors do not see (cloaking)."
+        elif decision.kind == "redirect_hijack":
+            chain = views["mobile_google"].full_chain
+            summary = (
+                f"Phone visitors arriving from Google are redirected from {host} to "
+                f"{chain[-1] if chain else views['mobile_google'].final_host}."
+            )
+        elif decision.kind == "injected_spam":
+            summary = f"Spam words or hidden links are injected into {host}."
+        else:
+            summary = f"Possible spam on {host}, but the evidence is not conclusive; a person should check it."
+
+        return Finding(
+            agent=self.name,
+            kind=FINDING_KIND[decision.kind],
+            severity=severity_for(decision.kind, views),
+            summary=summary,
+            evidence=self._evidence(views, host, decision, is_official),
+            url=url,
+            data=data,
+        )
+
+    def _evidence(
+        self, views: dict[str, View], host: str, decision: Decision, is_official: Callable[[str], bool]
+    ) -> list[str]:
+        evidence: list[str] = [views[p].screenshot for p in PROFILE_ORDER if views[p].screenshot]
+        for p in PROFILE_ORDER:
+            chain = views[p].full_chain
+            if len(chain) > 1:
+                evidence.append("redirect: " + " -> ".join(chain))
+        if decision.kind in SPAM_KINDS:
+            for p in PROFILE_ORDER:
+                v = views[p]
+                if v.spam_terms or v.hidden_blocks:
+                    for dom in external_domains(v, host, is_official)[:5]:
+                        line = f"outbound link: https://{dom}/"
+                        if line not in evidence:
+                            evidence.append(line)
+        evidence.extend(e[:200] for e in decision.key_evidence[:5])
+        return evidence[:30]

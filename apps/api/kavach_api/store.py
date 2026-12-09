@@ -1,0 +1,495 @@
+"""Persistence. The orchestrator and the API talk only to the `Store` protocol.
+
+- `MemoryStore`: tests, and the API when no database is configured or reachable.
+- `PgStore`: Supabase Postgres through asyncpg. The backend connects through the session pooler,
+  so `statement_cache_size=0`. Events are buffered and flushed in batches (every 0.5 s or at 50
+  events) so the database never slows an agent down.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import uuid
+from collections import Counter
+from collections.abc import Iterable
+from contextlib import suppress
+from datetime import UTC, datetime
+from typing import Any, Protocol
+
+from agents.core.events import Event
+from agents.core.finding import Finding
+from agents.core.settings import Settings
+
+log = logging.getLogger("kavach.store")
+
+LEVELS = ("red", "amber", "green", "unknown")
+FLUSH_INTERVAL_S = 0.5
+FLUSH_BATCH = 50
+MAX_BUFFERED_EVENTS = 10_000
+_SUFFIXES = ("gov.in", "nic.in", "ac.in", "edu.in", "res.in")
+_IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
+_FILE_EXT = (".html", ".htm", ".pdf")
+
+_INSERT_EVENT = (
+    "insert into scan_events (id, scan_id, agent, type, message, data, ts) "
+    "values ($1, $2::uuid, $3, $4, $5, $6::jsonb, $7) on conflict (id) do nothing"
+)
+
+
+# --- pure helpers ------------------------------------------------------------------------------
+
+
+def suffix_of(domain: str | None) -> str | None:
+    """'satta.gov.in' -> 'gov.in', 'example.com' -> 'com'. Used for stats; never returns a name."""
+    if not domain:
+        return None
+    d = domain.strip(".").lower()
+    for s in _SUFFIXES:
+        if d == s or d.endswith("." + s):
+            return s
+    parts = d.split(".")
+    return parts[-1] if len(parts) > 1 else None
+
+
+def jsonable(value: Any) -> Any:
+    return json.loads(json.dumps(value, default=str))
+
+
+def clean_event(ev: Event) -> Event:
+    """Make event data JSON-safe so every sink (WebSocket, replay, DB) can serialise it."""
+    return ev.model_copy(update={"data": jsonable(ev.data)})
+
+
+def classify_evidence(item: str) -> dict[str, Any]:
+    text = item.strip()
+    low = text.lower()
+    if low.endswith(_IMAGE_EXT):
+        kind, path, content = "screenshot", text, None
+    elif low.endswith(_FILE_EXT):
+        kind, path, content = "html", text, None  # report files written by the translator
+    elif "->" in text or "→" in text:
+        kind, path, content = "redirect_chain", None, text
+    elif low.startswith(("http://", "https://")):
+        kind, path, content = "url", None, text
+    else:
+        kind, path, content = "search_result", None, text
+    return {"type": kind, "file_path": path, "content": content}
+
+
+def evidence_rows(f: Finding) -> list[dict[str, Any]]:
+    """Evidence rows for one finding: its evidence strings plus any redirect chain in `data`."""
+    rows = [classify_evidence(item) for item in f.evidence if item and item.strip()]
+    chain = f.data.get("redirect_chain")
+    if isinstance(chain, list) and chain:
+        hops = [str(h.get("url", h)) if isinstance(h, dict) else str(h) for h in chain]
+        rows.append({"type": "redirect_chain", "file_path": None, "content": " -> ".join(hops)})
+    return rows
+
+
+def aggregate_stats(rows: Iterable[tuple[str | None, str | None]], watchlist_count: int) -> dict[str, Any]:
+    """Counts only: by level and by suffix. No domain names leave this function."""
+    levels: Counter[str] = Counter()
+    suffixes: Counter[str] = Counter()
+    total = 0
+    for domain, level in rows:
+        total += 1
+        levels[level if level in LEVELS else "unknown"] += 1
+        suffixes[suffix_of(domain) or "unknown"] += 1
+    return {
+        "total_scans": total,
+        "by_level": {lvl: levels.get(lvl, 0) for lvl in LEVELS},
+        "by_suffix": dict(sorted(suffixes.items(), key=lambda kv: (-kv[1], kv[0]))),
+        "watchlist_count": watchlist_count,
+    }
+
+
+def _event_params(ev: Event) -> tuple[Any, ...]:
+    return (ev.id, ev.scan_id, ev.agent, ev.type, ev.message, json.dumps(ev.data), ev.ts)
+
+
+def _record(rec: Any) -> dict[str, Any]:
+    out = dict(rec)
+    for key, value in list(out.items()):
+        if isinstance(value, uuid.UUID):
+            out[key] = str(value)
+    if isinstance(out.get("data"), str):
+        out["data"] = json.loads(out["data"])
+    return out
+
+
+# --- protocol ----------------------------------------------------------------------------------
+
+
+class Store(Protocol):
+    async def create_scan(self, *, scan_id: str, domain: str, target: str, kind: str) -> None: ...
+
+    async def finish_scan(
+        self, scan_id: str, *, risk_score: int | None, level: str | None, headline: str, status: str = "done"
+    ) -> None: ...
+
+    async def add_event(self, ev: Event) -> None: ...
+
+    async def add_findings(self, scan_id: str, findings: list[Finding]) -> list[int]: ...
+
+    async def get_scan(self, scan_id: str) -> dict[str, Any] | None: ...
+
+    async def list_scans(self, limit: int = 100) -> list[dict[str, Any]]: ...
+
+    async def get_events(self, scan_id: str) -> list[dict[str, Any]]: ...
+
+    async def get_findings(self, scan_id: str) -> list[dict[str, Any]]: ...
+
+    async def upsert_watchlist(
+        self, domain: str, *, still_compromised: bool, last_scan_id: str | None = None, notes: str | None = None
+    ) -> None: ...
+
+    async def get_watch(self, domain: str) -> dict[str, Any] | None: ...
+
+    async def list_watchlist(self) -> list[dict[str, Any]]: ...
+
+    async def stats(self) -> dict[str, Any]: ...
+
+    async def upsert_domain(
+        self, domain: str, *, organisation: str | None = None, state: str | None = None, sector: str | None = None
+    ) -> None: ...
+
+    async def ping(self) -> bool: ...
+
+    async def close(self) -> None: ...
+
+
+# --- in-memory ---------------------------------------------------------------------------------
+
+
+class MemoryStore:
+    """Same behaviour as PgStore, kept in process memory."""
+
+    def __init__(self) -> None:
+        self._scans: dict[str, dict[str, Any]] = {}
+        self._events: dict[str, list[Event]] = {}
+        self._findings: dict[str, list[dict[str, Any]]] = {}
+        self._watch: dict[str, dict[str, Any]] = {}
+        self._domains: dict[str, dict[str, Any]] = {}
+        self._seq = 0
+
+    def _next_id(self) -> int:
+        self._seq += 1
+        return self._seq
+
+    async def create_scan(self, *, scan_id: str, domain: str, target: str, kind: str) -> None:
+        self._scans[scan_id] = {
+            "id": scan_id,
+            "domain": domain,
+            "target": target,
+            "kind": kind,
+            "started": datetime.now(UTC),
+            "finished": None,
+            "risk_score": None,
+            "level": None,
+            "headline": None,
+            "status": "running",
+        }
+
+    async def finish_scan(
+        self, scan_id: str, *, risk_score: int | None, level: str | None, headline: str, status: str = "done"
+    ) -> None:
+        row = self._scans.get(scan_id)
+        if row is None:
+            return
+        row.update(
+            finished=datetime.now(UTC), risk_score=risk_score, level=level, headline=headline, status=status
+        )
+
+    async def add_event(self, ev: Event) -> None:
+        self._events.setdefault(ev.scan_id, []).append(clean_event(ev))
+
+    async def add_findings(self, scan_id: str, findings: list[Finding]) -> list[int]:
+        ids: list[int] = []
+        now = datetime.now(UTC)
+        for f in findings:
+            fid = self._next_id()
+            evidence = [
+                {"id": self._next_id(), "type": r["type"], "file_path": r["file_path"],
+                 "content": r["content"], "captured_at": now}
+                for r in evidence_rows(f)
+            ]
+            self._findings.setdefault(scan_id, []).append({
+                "id": fid,
+                "scan_id": scan_id,
+                "agent": f.agent,
+                "kind": f.kind,
+                "severity": f.severity,
+                "summary": f.summary,
+                "url": f.url,
+                "data": jsonable(f.data),
+                "created_at": f.created_at,
+                "evidence": evidence,
+            })
+            ids.append(fid)
+        return ids
+
+    async def get_scan(self, scan_id: str) -> dict[str, Any] | None:
+        row = self._scans.get(scan_id)
+        return dict(row) if row else None
+
+    async def list_scans(self, limit: int = 100) -> list[dict[str, Any]]:
+        rows = sorted(self._scans.values(), key=lambda r: r["started"], reverse=True)
+        return [dict(r) for r in rows[:limit]]
+
+    async def get_events(self, scan_id: str) -> list[dict[str, Any]]:
+        return [ev.model_dump(mode="json") for ev in self._events.get(scan_id, [])]
+
+    async def get_findings(self, scan_id: str) -> list[dict[str, Any]]:
+        return [dict(r, evidence=list(r["evidence"])) for r in self._findings.get(scan_id, [])]
+
+    async def upsert_watchlist(
+        self, domain: str, *, still_compromised: bool, last_scan_id: str | None = None, notes: str | None = None
+    ) -> None:
+        now = datetime.now(UTC)
+        row = self._watch.get(domain)
+        if row is None:
+            row = {
+                "id": self._next_id(),
+                "domain": domain,
+                "first_confirmed": now,
+                "last_checked": now,
+                "still_compromised": still_compromised,
+                "reported_to_certin": None,
+                "last_scan_id": last_scan_id,
+                "notes": notes,
+            }
+            self._watch[domain] = row
+            return
+        row.update(still_compromised=still_compromised, last_checked=now)
+        if last_scan_id is not None:
+            row["last_scan_id"] = last_scan_id
+        if notes is not None:
+            row["notes"] = notes
+
+    async def get_watch(self, domain: str) -> dict[str, Any] | None:
+        row = self._watch.get(domain)
+        return dict(row) if row else None
+
+    async def list_watchlist(self) -> list[dict[str, Any]]:
+        rows = sorted(self._watch.values(), key=lambda r: r["last_checked"], reverse=True)
+        return [dict(r) for r in rows]
+
+    async def stats(self) -> dict[str, Any]:
+        rows = [(r["domain"], r["level"]) for r in self._scans.values() if r["kind"] == "scan"]
+        return aggregate_stats(rows, len(self._watch))
+
+    async def upsert_domain(
+        self, domain: str, *, organisation: str | None = None, state: str | None = None, sector: str | None = None
+    ) -> None:
+        row = self._domains.setdefault(domain, {"domain": domain, "suffix": suffix_of(domain)})
+        row.update({k: v for k, v in {"organisation": organisation, "state": state, "sector": sector}.items()
+                    if v is not None})
+
+    async def ping(self) -> bool:
+        return False  # no database behind this store
+
+    async def close(self) -> None:
+        return None
+
+
+# --- Postgres ----------------------------------------------------------------------------------
+
+
+class PgStore:
+    """Supabase Postgres via asyncpg. Build with `PgStore.connect(dsn)`."""
+
+    def __init__(self, pool: Any) -> None:
+        self._pool = pool
+        self._buf: list[Event] = []
+        self._wake = asyncio.Event()
+        self._lock = asyncio.Lock()
+        self._task: asyncio.Task[None] | None = None
+
+    @classmethod
+    async def connect(cls, dsn: str) -> PgStore:
+        import asyncpg
+
+        pool = await asyncpg.create_pool(
+            dsn, min_size=1, max_size=5, statement_cache_size=0, timeout=10, command_timeout=30
+        )
+        store = cls(pool)
+        if not await store.ping():
+            await pool.close()
+            raise ConnectionError("database ping failed")
+        store.start()
+        return store
+
+    def start(self) -> None:
+        """Start the background flusher (idempotent)."""
+        if self._task is None:
+            self._task = asyncio.create_task(self._flusher(), name="kavach-event-flusher")
+
+    async def _flusher(self) -> None:
+        while True:
+            with suppress(TimeoutError):
+                await asyncio.wait_for(self._wake.wait(), timeout=FLUSH_INTERVAL_S)
+            self._wake.clear()
+            try:
+                await self.flush()
+            except Exception as e:  # noqa: BLE001 - the flusher must survive DB hiccups
+                log.warning("event flush failed (%s); will retry", type(e).__name__)
+
+    async def flush(self) -> None:
+        async with self._lock:
+            if not self._buf:
+                return
+            batch, self._buf = self._buf, []
+        rows = [_event_params(ev) for ev in batch]
+        try:
+            await self._pool.executemany(_INSERT_EVENT, rows)
+        except Exception:  # noqa: BLE001 - one bad row (e.g. unknown scan) must not block the rest
+            for row in rows:
+                try:
+                    await self._pool.execute(_INSERT_EVENT, *row)
+                except Exception as e:  # noqa: BLE001
+                    log.warning("dropped one event (%s)", type(e).__name__)
+
+    async def create_scan(self, *, scan_id: str, domain: str, target: str, kind: str) -> None:
+        await self._pool.execute(
+            "insert into scans (id, domain, target, kind) values ($1::uuid, $2, $3, $4)",
+            scan_id, domain, target, kind,
+        )
+
+    async def finish_scan(
+        self, scan_id: str, *, risk_score: int | None, level: str | None, headline: str, status: str = "done"
+    ) -> None:
+        await self.flush()
+        await self._pool.execute(
+            "update scans set finished = now(), risk_score = $2, level = $3, headline = $4, status = $5 "
+            "where id = $1::uuid",
+            scan_id, risk_score, level, headline, status,
+        )
+
+    async def add_event(self, ev: Event) -> None:
+        self._buf.append(clean_event(ev))
+        if len(self._buf) > MAX_BUFFERED_EVENTS:
+            del self._buf[: len(self._buf) - MAX_BUFFERED_EVENTS]
+            log.warning("event buffer full; dropped the oldest events")
+        if len(self._buf) >= FLUSH_BATCH:
+            self._wake.set()
+
+    async def add_findings(self, scan_id: str, findings: list[Finding]) -> list[int]:
+        ids: list[int] = []
+        async with self._pool.acquire() as conn, conn.transaction():
+            for f in findings:
+                fid = await conn.fetchval(
+                    "insert into findings (scan_id, agent, kind, severity, summary, url, data) "
+                    "values ($1::uuid, $2, $3, $4, $5, $6, $7::jsonb) returning id",
+                    scan_id, f.agent, f.kind, f.severity, f.summary, f.url, json.dumps(jsonable(f.data)),
+                )
+                ids.append(int(fid))
+                for r in evidence_rows(f):
+                    await conn.execute(
+                        "insert into evidence (finding_id, scan_id, type, file_path, content) "
+                        "values ($1, $2::uuid, $3, $4, $5)",
+                        fid, scan_id, r["type"], r["file_path"], r["content"],
+                    )
+        return ids
+
+    async def get_scan(self, scan_id: str) -> dict[str, Any] | None:
+        rec = await self._pool.fetchrow("select * from scans where id = $1::uuid", scan_id)
+        return _record(rec) if rec else None
+
+    async def list_scans(self, limit: int = 100) -> list[dict[str, Any]]:
+        rows = await self._pool.fetch("select * from scans order by started desc limit $1", limit)
+        return [_record(r) for r in rows]
+
+    async def get_events(self, scan_id: str) -> list[dict[str, Any]]:
+        await self.flush()
+        rows = await self._pool.fetch(
+            "select id, scan_id, agent, type, message, data, ts from scan_events "
+            "where scan_id = $1::uuid order by ts, id",
+            scan_id,
+        )
+        return [_record(r) for r in rows]
+
+    async def get_findings(self, scan_id: str) -> list[dict[str, Any]]:
+        findings = await self._pool.fetch(
+            "select * from findings where scan_id = $1::uuid order by id", scan_id
+        )
+        evidence = await self._pool.fetch(
+            "select * from evidence where scan_id = $1::uuid order by id", scan_id
+        )
+        by_finding: dict[int, list[dict[str, Any]]] = {}
+        for ev in evidence:
+            by_finding.setdefault(ev["finding_id"], []).append(_record(ev))
+        out = []
+        for f in findings:
+            row = _record(f)
+            row["evidence"] = by_finding.get(f["id"], [])
+            out.append(row)
+        return out
+
+    async def upsert_watchlist(
+        self, domain: str, *, still_compromised: bool, last_scan_id: str | None = None, notes: str | None = None
+    ) -> None:
+        await self._pool.execute(
+            "insert into watchlist (domain, still_compromised, last_checked, last_scan_id, notes) "
+            "values ($1, $2, now(), $3::uuid, $4) "
+            "on conflict (domain) do update set still_compromised = excluded.still_compromised, "
+            "last_checked = now(), last_scan_id = coalesce(excluded.last_scan_id, watchlist.last_scan_id), "
+            "notes = coalesce(excluded.notes, watchlist.notes)",
+            domain, still_compromised, last_scan_id, notes,
+        )
+
+    async def get_watch(self, domain: str) -> dict[str, Any] | None:
+        rec = await self._pool.fetchrow("select * from watchlist where domain = $1", domain)
+        return _record(rec) if rec else None
+
+    async def list_watchlist(self) -> list[dict[str, Any]]:
+        rows = await self._pool.fetch("select * from watchlist order by last_checked desc")
+        return [_record(r) for r in rows]
+
+    async def stats(self) -> dict[str, Any]:
+        rows = await self._pool.fetch("select domain, level from scans where kind = 'scan'")
+        wl = await self._pool.fetchval("select count(*) from watchlist")
+        return aggregate_stats(((r["domain"], r["level"]) for r in rows), int(wl))
+
+    async def upsert_domain(
+        self, domain: str, *, organisation: str | None = None, state: str | None = None, sector: str | None = None
+    ) -> None:
+        await self._pool.execute(
+            "insert into domains (domain, suffix, organisation, state, sector) values ($1, $2, $3, $4, $5) "
+            "on conflict (domain) do update set suffix = excluded.suffix, "
+            "organisation = coalesce(excluded.organisation, domains.organisation), "
+            "state = coalesce(excluded.state, domains.state), "
+            "sector = coalesce(excluded.sector, domains.sector)",
+            domain, suffix_of(domain), organisation, state, sector,
+        )
+
+    async def ping(self) -> bool:
+        try:
+            return await self._pool.fetchval("select 1") == 1
+        except Exception:  # noqa: BLE001
+            return False
+
+    async def close(self) -> None:
+        if self._task is not None:
+            self._task.cancel()
+            with suppress(asyncio.CancelledError):
+                await self._task
+            self._task = None
+        try:
+            await self.flush()
+        except Exception as e:  # noqa: BLE001
+            log.warning("final event flush failed (%s)", type(e).__name__)
+        await self._pool.close()
+
+
+async def open_store(settings: Settings) -> Store:
+    """PgStore when DATABASE_URL is set and reachable; otherwise MemoryStore (with a warning)."""
+    if settings.database_url:
+        try:
+            return await PgStore.connect(settings.database_url)
+        except Exception as e:  # noqa: BLE001
+            log.warning("Postgres unavailable (%s); using the in-memory store", type(e).__name__)
+    else:
+        log.warning("DATABASE_URL is not set; using the in-memory store (data is lost on restart)")
+    return MemoryStore()

@@ -1,0 +1,75 @@
+# Kavach remote stack. Runs on the Docker host reached through the `friend` docker context
+# (scripts/desktops-up.ps1). Every published port is bound to 127.0.0.1 on that host, so nothing is
+# exposed to the LAN. This PC reaches the ports through the SSH tunnel (scripts/tunnel.ps1).
+name: kavach
+
+x-desktop: &desktop
+  build:
+    context: ./infra/desktop
+  image: kavach-desktop
+  shm_size: 1gb
+  mem_limit: 1500m
+  init: true
+  restart: unless-stopped
+
+services:
+  desktop1:
+    <<: *desktop
+    ports:
+      - "127.0.0.1:3001:3000"   # Playwright run-server (ws://)
+      - "127.0.0.1:6081:6080"   # noVNC, view-only
+
+  desktop2:
+    <<: *desktop
+    ports:
+      - "127.0.0.1:3002:3000"
+      - "127.0.0.1:6082:6080"
+
+  desktop3:
+    <<: *desktop
+    ports:
+      - "127.0.0.1:3003:3000"
+      - "127.0.0.1:6083:6080"
+
+  lab:
+    build:
+      context: ./lab
+    image: kavach-lab
+    ports:
+      - "127.0.0.1:8088:8088"
+    networks:
+      default:
+        aliases:
+          # Desktop browsers follow the lab's JS redirect to this name, so it must resolve on the compose network.
+          - lab.kavach.test
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "127.0.0.1:6379:6379"
+    restart: unless-stopped
+
+  api:
+    profiles: ["full"]
+    build:
+      context: .
+      dockerfile: infra/api/Dockerfile
+    image: kavach-api
+    env_file: .env
+    environment:
+      # Environment overrides .env, so the API inside compose always reaches the desktops by service name.
+      BROWSER_WS_ENDPOINTS: ws://desktop1:3000/,ws://desktop2:3000/,ws://desktop3:3000/
+      REDIS_URL: redis://redis:6379/0
+    volumes:
+      - kavach-data:/app/data
+    depends_on:
+      - desktop1
+      - desktop2
+      - desktop3
+      - lab
+      - redis
+    restart: unless-stopped
+
+volumes:
+  kavach-data:
