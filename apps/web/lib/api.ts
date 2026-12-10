@@ -103,7 +103,7 @@ export function evidenceUrl(path: string): string {
   return `${API}/api/evidence/${clean.split("/").map(encodeURIComponent).join("/")}`;
 }
 
-export function reportUrl(id: string, format: "pdf" | "html"): string {
+export function reportUrl(id: string, format: "pdf" | "html" | "zip"): string {
   return `${API}/api/reports/${encodeURIComponent(id)}.${format}`;
 }
 
@@ -113,7 +113,8 @@ export function stixUrl(id: string): string {
 
 // ---- Live events over WebSocket -------------------------------------------
 
-export type ConnectionStatus = "connecting" | "open" | "closed";
+// "finished": the server sent the whole run and closed the feed normally (the scan is over).
+export type ConnectionStatus = "connecting" | "open" | "closed" | "finished";
 
 interface Buffer {
   scanId: string;
@@ -189,8 +190,13 @@ export function useScanEvents(scanId: string): { events: Event[]; status: Connec
           // Ignore malformed frames; the next valid event keeps the feed going.
         }
       };
-      ws.onclose = () => {
+      ws.onclose = (ev) => {
         if (stopped) return;
+        // 1000 = normal close: the server sends a finished scan in full, then closes. Not an outage.
+        if (ev.code === 1000) {
+          patch("finished");
+          return;
+        }
         patch("closed");
         scheduleReconnect();
       };

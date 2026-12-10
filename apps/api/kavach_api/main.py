@@ -46,6 +46,11 @@ DEV_ORIGIN = "http://localhost:3000"
 # Files that the browser must never render from this origin: they are sent as plain text.
 _ACTIVE_SUFFIXES = frozenset({".html", ".htm", ".xhtml", ".svg", ".xml"})
 _SANDBOX_HEADERS = {"Content-Security-Policy": "sandbox", "X-Content-Type-Options": "nosniff"}
+_REPORT_MEDIA = {
+    "html": "text/html; charset=utf-8",
+    "pdf": "application/pdf",
+    "zip": "application/zip",
+}
 _MODEL_KEY_FIELDS = {
     "groq": "groq_api_key",
     "gemini": "gemini_api_key",
@@ -346,14 +351,16 @@ def create_app(deps: AppDeps | None = None) -> FastAPI:
     async def report(report: str) -> FileResponse:
         stem, _, ext = report.rpartition(".")
         sid = _valid_uuid(stem)
-        if sid is None or ext not in ("html", "pdf"):
+        if sid is None or ext not in _REPORT_MEDIA:
             raise HTTPException(status_code=404, detail="not found")
         folder = (app.state.settings.data_dir / "reports" / sid).resolve()
         files = sorted(folder.glob(f"*.{ext}")) if folder.is_dir() else []
         if not files:
             raise HTTPException(status_code=404, detail="report not ready")
-        media = "text/html; charset=utf-8" if ext == "html" else "application/pdf"
-        return FileResponse(files[0], media_type=media, headers=_SANDBOX_HEADERS)
+        if ext == "zip":  # evidence pack (report, screenshots, findings, draft CERT-In email)
+            return FileResponse(files[0], media_type=_REPORT_MEDIA[ext], filename=files[0].name,
+                                headers={"X-Content-Type-Options": "nosniff"})
+        return FileResponse(files[0], media_type=_REPORT_MEDIA[ext], headers=_SANDBOX_HEADERS)
 
     @app.get("/api/stix/{scan_id}")
     async def stix_bundle(scan_id: str) -> JSONResponse:

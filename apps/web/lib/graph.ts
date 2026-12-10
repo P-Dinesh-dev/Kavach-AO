@@ -64,8 +64,15 @@ function statusOf(state: string | null): NodeStatus {
 export function graphFor(events: Event[]): { nodes: GraphNode[]; edges: GraphEdge[] } {
   const findingAgents = new Set(findingsOf(events).map((f) => f.agent));
 
+  // A single-site scan goes straight to the checkers: Hunter (search) only runs in hunts.
+  const checkersStarted = events.some((e) => e.agent !== "orchestrator" && e.agent !== "hunter");
+  const hunterRan = events.some((e) => e.agent === "hunter");
+
   const nodes: GraphNode[] = LAYOUT.map((n) => {
     const state = agentTile(events, n.id).state;
+    if (n.id === "hunter" && !hunterRan && checkersStarted) {
+      return { ...n, status: "skipped", detail: "not used: site scan" };
+    }
     return { ...n, status: statusOf(state), detail: state };
   });
 

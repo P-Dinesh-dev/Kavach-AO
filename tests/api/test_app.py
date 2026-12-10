@@ -215,6 +215,12 @@ def test_reports_are_sandboxed_and_404_until_ready(make_client, settings) -> Non
         assert resp.headers["content-security-policy"] == "sandbox"
         assert client.get(f"/api/reports/{sid}.exe").status_code == 404
         assert client.get("/api/reports/..%2Fsecret.html").status_code == 404
+        assert client.get(f"/api/reports/{sid}.zip").status_code == 404
+        (folder / f"kavach-evidence-{sid}.zip").write_bytes(b"PK\x05\x06" + b"\x00" * 18)
+        resp = client.get(f"/api/reports/{sid}.zip")
+        assert resp.status_code == 200
+        assert resp.headers["content-type"] == "application/zip"
+        assert "attachment" in resp.headers["content-disposition"]
 
 
 def test_stix_bundle_validates_with_stix2(make_client) -> None:
