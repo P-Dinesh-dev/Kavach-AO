@@ -84,9 +84,10 @@ if [ "$SYNC_DATA" -eq 1 ]; then
     echo "No data/{evidence,reports,replays} found locally; nothing to sync"
   else
     # Extract-only: existing files with the same name are overwritten, nothing on the VM is deleted.
+    # Files must belong to uid 1000 (the API user) or the Translator cannot write reports.
     echo "Syncing ${SYNC_DIRS[*]} into volume $DATA_VOLUME"
     tar -C "$ROOT/data" -czf - "${SYNC_DIRS[@]}" \
-      | ssh "$TARGET" "docker run --rm -i -v $DATA_VOLUME:/data alpine sh -c 'tar -xzf - -C /data'"
+      | ssh "$TARGET" "docker run --rm -i -v $DATA_VOLUME:/data alpine sh -c 'tar -xzf - -C /data --no-same-owner && chown -R 1000:1000 /data'"
   fi
 fi
 
