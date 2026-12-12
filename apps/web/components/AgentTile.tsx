@@ -76,13 +76,13 @@ export default function AgentTile({ tile }: { tile: AgentTileState }) {
           </ol>
         ) : (
           <div className="flex h-full items-center justify-center p-3 text-center text-xs text-slate-400">
-            {NO_BROWSER[tile.name] ?? "No view yet"}
+            {tile.note ?? NO_BROWSER[tile.name] ?? "No view yet"}
           </div>
         )}
       </div>
 
       <ul className="space-y-1 text-xs text-slate-600">
-        {tile.steps.length === 0 && <li className="text-slate-400">No steps yet</li>}
+        {tile.steps.length === 0 && !tile.note && <li className="text-slate-400">No steps yet</li>}
         {tile.steps.map((s) => (
           <li key={s.id}>
             <span className="text-slate-400">{formatTime(s.ts)}</span> {s.message}

@@ -147,6 +147,22 @@ async def _background(app: FastAPI, scan_id: str, job: Coroutine[Any, Any, Any])
         app.state.recorder.close(scan_id)
 
 
+async def _queue_full_scans(app: FastAPI, hosts: list[str]) -> None:
+    """Full scans (Librarian, Locksmith, report) of the new sites a hunt confirmed, one after another
+    so they do not crowd the three desktops. Each shows up in the scan list as it starts."""
+
+    async def run_all() -> None:
+        st = app.state
+        for host in hosts:
+            scan_id = await create_scan_row(st.store, target=host, domain=host, kind="scan")
+            st.broadcaster.open(scan_id)
+            await _background(app, scan_id, run_scan(
+                host, store=st.store, sinks=st.sinks, ctx=st.ctx, scan_id=scan_id, registry=st.registry,
+            ))
+
+    _spawn(app, run_all())
+
+
 def _scheduler_enabled(deps: AppDeps) -> bool:
     if deps.scheduler is not None:
         return deps.scheduler
@@ -326,6 +342,7 @@ def create_app(deps: AppDeps | None = None) -> FastAPI:
         _spawn(app, _background(app, scan_id, run_hunt(
             seeds, store=st.store, sinks=st.sinks, ctx=st.ctx,
             max_queries=body.max_queries, scan_id=scan_id, registry=st.registry,
+            follow_up=lambda hosts: _queue_full_scans(app, hosts),
         )))
         return {"scan_id": scan_id}
 

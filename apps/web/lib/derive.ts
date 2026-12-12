@@ -36,7 +36,14 @@ export interface AgentTileState {
   // Work log for agents with no browser (search, certificate logs, DNS): steps, tool calls and
   // findings in order, so their tile shows what they did instead of an empty screen.
   log: Event[];
+  // Why the agent did not run in this kind of run (e.g. Librarian and Locksmith in a hunt).
+  note: string | null;
 }
+
+// Hunts run the Hunter and Chameleon only. These agents run in the full scan each new site gets.
+const NOT_IN_HUNTS = new Set(["librarian", "locksmith", "translator"]);
+const HUNT_NOTE =
+  "Not used in hunts. Each new site a hunt confirms gets its own full scan, where this agent runs.";
 
 const LOG_TYPES = new Set(["step", "tool_call", "finding", "error"]);
 const LOG_PER_TILE = 40;
@@ -48,8 +55,12 @@ export function agentTile(events: Event[], name: string): AgentTileState {
   const steps: Event[] = [];
   const log: Event[] = [];
 
+  let seen = false;
+  let isHunt = false;
   for (const e of events) {
+    if (e.agent === "hunter") isHunt = true;
     if (e.agent !== name) continue;
+    seen = true;
     if (LOG_TYPES.has(e.type)) log.push(e);
     switch (e.type) {
       case "status":
@@ -66,9 +77,11 @@ export function agentTile(events: Event[], name: string): AgentTileState {
         break;
     }
   }
+  const skipped = !seen && isHunt && NOT_IN_HUNTS.has(name);
   return {
     name,
-    state,
+    state: skipped ? "skipped" : state,
+    note: skipped ? HUNT_NOTE : null,
     desktopUrl,
     screenshotPath,
     steps: steps.slice(-STEPS_PER_TILE),

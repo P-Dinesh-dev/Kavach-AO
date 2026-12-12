@@ -1,7 +1,9 @@
 """LangGraph orchestration for Kavach.
 
 Scan:  prepare -> chameleon | librarian | locksmith (in parallel) -> translator -> finish
-Hunt:  hunt -> confirm (top official suspects, one at a time) -> summary
+Hunt:  hunt -> confirm (top official suspects, new sites first, one at a time) -> summary
+       -> follow_up(new confirmed sites): the API queues a full scan of each (Librarian, Locksmith,
+          report), because a hunt itself runs only the Hunter and Chameleon.
 Twins: twins -> summary
 
 Every agent runs through `run_with_limits`, so a crash or a timeout becomes a `retry_later` finding and
@@ -16,7 +18,7 @@ import logging
 import operator
 import re
 import uuid
-from collections.abc import Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, replace
 from typing import Annotated, Any, TypedDict
 from urllib.parse import urlsplit
@@ -39,6 +41,8 @@ CHECKERS = ("chameleon", "librarian", "locksmith")
 CONFIRMED_KINDS = frozenset({"cloaking", "injected_spam", "redirect_hijack"})
 OFFICIAL_SUFFIXES = ("gov.in", "nic.in", "ac.in", "edu.in", "res.in")
 MAX_CONFIRMED = 3
+MAX_AUTO_SCANS = 3  # new confirmed sites per hunt that get a full scan queued
+FollowUp = Callable[[list[str]], Awaitable[None]]
 _DOMAIN_RE = re.compile(
     r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+"
     r"(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$"
@@ -121,6 +125,7 @@ class _Run:
     sinks: list[Sink]
     ctx: AgentContext
     registry: Registry
+    follow_up: FollowUp | None = None  # hunts: called with new confirmed hosts to queue full scans
 
     @property
     def settings(self) -> Settings:
@@ -234,12 +239,23 @@ async def _mark_red(run: _Run, domain: str, verdict: Verdict, emit: Emitter) -> 
         await emit.emit("log", "Telegram alert sent")
 
 
+def _new_confirmed(findings: list[Finding], confirmed: set[str]) -> list[str]:
+    """Confirmed hosts the Hunter marked as new sites, in the order it reported them."""
+    out: list[str] = []
+    for f in findings:
+        host = _host(f.url) if f.url else ""
+        if f.kind == "suspect_url" and (f.data or {}).get("new_site") and host in confirmed and host not in out:
+            out.append(host)
+    return out
+
+
 def _top_official_suspects(findings: Iterable[Finding], limit: int = MAX_CONFIRMED) -> list[Finding]:
     cands = [
         f for f in findings
         if f.kind == "suspect_url" and f.url and is_official_host(_host(f.url))
     ]
-    cands.sort(key=lambda f: f.severity, reverse=True)
+    # Browser time goes to sites the Hunter has not reported before, then to the most severe.
+    cands.sort(key=lambda f: (not bool((f.data or {}).get("new_site")), -f.severity))
     seen: set[str] = set()
     out: list[Finding] = []
     for f in cands:
@@ -369,6 +385,13 @@ def build_hunt_graph(run: _Run, seeds: list[str], max_queries: int) -> Any:
                 findings=hits,
             )
             await _mark_red(run, host, verdict, emit)
+        new_hosts = _new_confirmed(findings, confirmed)[:MAX_AUTO_SCANS]
+        if new_hosts and run.follow_up is not None:
+            await emit.step(f"Queuing a full scan of {len(new_hosts)} new site(s): {', '.join(new_hosts)}")
+            try:
+                await run.follow_up(new_hosts)
+            except Exception:  # noqa: BLE001 - a follow-up failure must not fail the finished hunt
+                log.exception("could not queue follow-up scans for hunt %s", run.scan_id)
         return {}
 
     g: StateGraph = StateGraph(HuntState)
@@ -494,11 +517,13 @@ async def run_hunt(
     max_queries: int = 8,
     scan_id: str | None = None,
     registry: Registry | None = None,
+    follow_up: FollowUp | None = None,
 ) -> str:
     seed_list = [s.strip() for s in seeds if s and s.strip()]
     label = "hunt: " + (", ".join(seed_list) if seed_list else "default seeds")
     sid = scan_id or await create_scan_row(store, target=label, domain="hunt", kind="hunt")
     run = await _make_run(sid, store, sinks, ctx, registry)
+    run.follow_up = follow_up
     graph = build_hunt_graph(run, seed_list, max_queries)
     return await _execute(run, graph, {"scan_id": sid, "findings": []})
 

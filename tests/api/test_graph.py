@@ -122,6 +122,32 @@ async def test_hunt_confirms_top_three_official_suspects_one_at_a_time(store, ct
     assert scan["headline"].startswith("Hunt: 5 suspect(s) found, 3 site(s) confirmed")
 
 
+async def test_hunt_confirms_new_sites_first_and_queues_full_scans_for_them(store, ctx, fakes) -> None:
+    fakes.new_sites = {"d.gov.in", "spam.com"}
+    queued: list[list[str]] = []
+
+    async def follow_up(hosts: list[str]) -> None:
+        queued.append(hosts)
+
+    registry = build_registry(fakes, mode="red")
+    await run_hunt(["x"], store=store, sinks=[], ctx=ctx, max_queries=5, registry=registry, follow_up=follow_up)
+
+    confirmed = [target for _, _, target in fakes.window("chameleon")]
+    assert confirmed[0] == "https://d.gov.in/"  # new site first, despite the lowest severity
+    assert queued == [["d.gov.in"]]  # spam.com is new but not official, so never confirmed or scanned
+
+
+async def test_hunt_without_new_sites_queues_nothing(store, ctx, fakes) -> None:
+    queued: list[list[str]] = []
+
+    async def follow_up(hosts: list[str]) -> None:
+        queued.append(hosts)
+
+    registry = build_registry(fakes, mode="red")
+    await run_hunt(["x"], store=store, sinks=[], ctx=ctx, max_queries=5, registry=registry, follow_up=follow_up)
+    assert queued == []
+
+
 async def test_twins_runs_when_available(store, ctx, fakes) -> None:
     registry = build_registry(fakes, mode="red")
     sid = await run_twins("example.gov.in", store=store, sinks=[], ctx=ctx, registry=registry)

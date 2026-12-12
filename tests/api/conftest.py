@@ -56,6 +56,7 @@ class Fakes:
     timeline: list[tuple[str, str, float, str]] = field(default_factory=list)  # (agent, edge, t, target)
     payloads: list[dict[str, Any]] = field(default_factory=list)
     hunt_args: list[tuple[list[str], int]] = field(default_factory=list)
+    new_sites: set[str] = field(default_factory=set)  # hosts the fake Hunter marks new_site
     notifications: list[tuple[dict[str, Any], dict[str, Any]]] = field(default_factory=list)
 
     def window(self, agent: str) -> list[tuple[float, float, str]]:
@@ -139,7 +140,8 @@ def build_registry(
             await emit.step("searching")
             return [
                 Finding(agent="hunter", kind="suspect_url", severity=sev, url=url,
-                        summary=f"suspect {url}", data={"source": "test"})
+                        summary=f"suspect {url}",
+                        data={"source": "test", "new_site": url.split("/")[2] in fakes.new_sites})
                 for url, sev in [
                     ("https://spam.com/", 99),
                     ("https://a.gov.in/x", 90),
