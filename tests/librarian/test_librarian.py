@@ -213,3 +213,37 @@ async def test_non_public_host_skips_search_quota(monkeypatch):
     out = await agent.scan("127.0.0.1", Emitter("s", "librarian", [MemorySink()]))
     assert [f.kind for f in out] == ["retry_later"]
     assert not is_public_host("lab.kavach.test") and is_public_host("klscollege.ac.in")
+
+
+async def test_result_the_judge_passed_is_spam_when_live_text_has_planted_words(monkeypatch):
+    """anits.org/NSS, Dec 2026: the snippet was clean, the live paragraph said "Togel Online"."""
+    nss = "https://klscollege.ac.in/NSS"
+    hits = [SearchResult(query="q", title="About NSS", url=nss, snippet="National Service Scheme", rank=1)]
+    site_search_returns(monkeypatch, hits)
+    planted = "<p>The motto of the National Service Scheme Togel Online is 'NOT ME BUT YOU'.</p>"
+
+    async def fake_fetch(url, profile="desktop", **kw):
+        return fetch_result(url, planted if url == nss else "")
+
+    monkeypatch.setattr("tools.http.fetch", fake_fetch)
+    findings, steps = await run(make_agent(ai_batch(**{nss: False})), DOMAIN)
+
+    indexed = [f for f in findings if f.kind == "indexed_spam"]
+    assert len(indexed) == 1, [f.kind for f in findings]
+    row = indexed[0].data["pages"][0]
+    assert row["url"] == nss and row["judged_by"] == "page" and row["live"] is True
+    assert "togel" in row["reason"]
+    assert any("Opening 1 more results" in s for s in steps)
+
+
+async def test_result_with_only_honest_betting_news_stays_clean(monkeypatch):
+    news = "https://klscollege.ac.in/news/awareness"
+    hits = [SearchResult(query="q", title="Awareness talk", url=news, snippet="students", rank=1)]
+    site_search_returns(monkeypatch, hits)
+
+    async def fake_fetch(url, profile="desktop", **kw):
+        return fetch_result(url, "<p>Police spoke on online betting and rummy app frauds.</p>")
+
+    monkeypatch.setattr("tools.http.fetch", fake_fetch)
+    findings, _ = await run(make_agent(ai_batch(**{news: False})), DOMAIN)
+    assert [f.kind for f in findings] == ["clean"]

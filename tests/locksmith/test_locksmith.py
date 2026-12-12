@@ -23,13 +23,15 @@ SECURE_HEADERS = {
 class World:
     """Scripted replacements for the passive tools. Records every HTTP fetch."""
 
-    def __init__(self, names=(), dns=None, pages=None, home_headers=None, home_timeout=False, fp=None):
+    def __init__(self, names=(), dns=None, pages=None, home_headers=None, home_timeout=False, fp=None,
+                 home_html=""):
         self.names = list(names)
         self.dns = dns or {}
         self.pages = pages or {}
         self.home_headers = SECURE_HEADERS if home_headers is None else home_headers
         self.home_timeout = home_timeout
         self.fp = fp or Fingerprint(url=HOME)
+        self.home_html = home_html
         self.fetched: list[str] = []
 
     def install(self, monkeypatch):
@@ -49,7 +51,7 @@ class World:
             if url == HOME:
                 return FetchResult(
                     url=url, profile=profile, status=None if self.home_timeout else 200,
-                    headers=self.home_headers, html="", timed_out=self.home_timeout,
+                    headers=self.home_headers, html=self.home_html, timed_out=self.home_timeout,
                     error="timeout" if self.home_timeout else None,
                 )
             host = url.removeprefix("https://").rstrip("/")
@@ -290,3 +292,46 @@ async def test_gambling_named_subdomain_is_not_swept(tmp_path, monkeypatch):
     findings = await make_agent(tmp_path).run(DOMAIN, null_emitter())
     assert not any("satta" in u for u in world.fetched)
     assert by_kind(findings, "injected_spam") == []
+
+
+HOME_WITH_LINKS = (
+    f'<a href="/NSS">NSS</a> <a href="https://www.{DOMAIN}/apssdc#top">APSSDC</a> <a href="/news">News</a> '
+    '<a href="/brochure.pdf">PDF</a> <a href="/logout">Logout</a> <a href="https://other.example/x">x</a> '
+    '<a href="/NSS/">dup</a>'
+)
+PLANTED = "<p>The motto of the National Service Scheme Togel Online is 'NOT ME BUT YOU'.</p>"
+HONEST_NEWS = "<p>Police busted a cricket betting and satta matka racket near the campus.</p>"
+
+
+def test_inner_links_keep_same_site_pages_only():
+    from agents.locksmith.agent import inner_links
+
+    links = inner_links(HOME_WITH_LINKS, HOME, DOMAIN)
+    assert links == [f"https://{DOMAIN}/NSS", f"https://www.{DOMAIN}/apssdc", f"https://{DOMAIN}/news"]
+
+
+async def test_planted_text_in_an_inner_page_is_reported(tmp_path, monkeypatch):
+    """anits.org, Dec 2026: clean homepage, "Togel Online" slipped into the NSS page's paragraph."""
+    world = World(
+        home_html=HOME_WITH_LINKS,
+        pages={f"{DOMAIN}/NSS": PLANTED, f"www.{DOMAIN}/apssdc": "<p>Skill development</p>",
+               f"{DOMAIN}/news": HONEST_NEWS},
+    )
+    world.install(monkeypatch)
+    findings = await make_agent(tmp_path).run(DOMAIN, null_emitter())
+
+    spam = by_kind(findings, "injected_spam")
+    assert len(spam) == 1, kinds(findings)
+    assert spam[0].url == f"https://{DOMAIN}/NSS"
+    assert spam[0].data["source"] == "page sweep"
+    assert "togel" in spam[0].data["terms"]
+    assert "Togel Online" in spam[0].data["excerpt"]
+    assert not any(u.endswith((".pdf", "/logout")) or "other.example" in u for u in world.fetched)
+    assert kinds(findings)[-1] == "entry_point"
+
+
+async def test_honest_betting_news_on_an_inner_page_is_not_spam(tmp_path, monkeypatch):
+    world = World(home_html='<a href="/news">News</a>', pages={f"{DOMAIN}/news": HONEST_NEWS})
+    world.install(monkeypatch)
+    findings = await make_agent(tmp_path).run(DOMAIN, null_emitter())
+    assert kinds(findings) == ["clean"]

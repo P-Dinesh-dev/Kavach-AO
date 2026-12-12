@@ -3,6 +3,10 @@
 It also looks for planted Google Search Console verification tokens (DNS TXT records and
 token files), because attackers add their own owners to hide spam. Search results go stale,
 so every spam page is fetched again and marked live or stale.
+
+Results the judge passes are opened too: Google returns them for gambling-word searches, and a snippet
+often misses words planted mid-paragraph (anits.org/NSS, Dec 2026). If the live page holds planted
+gambling text, it counts as spam.
 """
 
 from __future__ import annotations
@@ -30,6 +34,8 @@ QUERY_GROUPS: tuple[tuple[str, list[str]], ...] = (
 MAX_PAGES = 20  # spam pages checked live and listed as evidence
 OUTBOUND_PAGES = 3  # spam pages whose outbound links are followed
 SPAM_SCORE = 50  # rule fallback threshold
+MAX_VERIFY = 25  # results the judge passed, opened to read their live text
+_DOC_SUFFIX = re.compile(r"\.(?:pdf|docx?|xlsx?|pptx?|zip|rar|jpe?g|png|gif|apk|mp4)(?:\?|$)", re.I)
 JUDGE_CHAR_LIMIT = 6000
 TOKEN_FILE_RE = re.compile(r"google[0-9a-f]{16}\.html")
 VERIFICATION_PREFIX = "google-site-verification="
@@ -107,9 +113,11 @@ class LibrarianAgent(BaseAgent):
         }
         ordered = sorted(results, key=lambda r: scores[r.url].score, reverse=True)
         flags = await self._classify(ordered, scores, emit)
+        prefetched = await self._verify_live(ordered, flags, emit, http, diff)
         spam = [r for r in ordered if flags[r.url][0]]
+        spam.sort(key=lambda r: flags[r.url][2] != "page")  # confirmed live text first
 
-        pages = await self._check_pages(spam[:MAX_PAGES], emit, http)
+        pages = await self._check_pages(spam[:MAX_PAGES], emit, http, prefetched)
         outbound: set[str] = set()
         for r, fr, _ in pages[:OUTBOUND_PAGES]:
             if fr is not None and fr.html:
@@ -209,15 +217,52 @@ class LibrarianAgent(BaseAgent):
                 flags[r.url] = (sc.score >= SPAM_SCORE, reason, "rules")
         return flags
 
+    async def _verify_live(
+        self, ordered: list[SearchResult], flags: dict[str, Flag], emit: Emitter, http: Any, diff: Any
+    ) -> dict[str, FetchResult | None]:
+        """Open results the judge passed; planted gambling text in the live page makes them spam."""
+        todo = [r for r in ordered if not flags[r.url][0] and not _DOC_SUFFIX.search(r.url)][:MAX_VERIFY]
+        if not todo:
+            return {}
+        await self.step(emit, f"Opening {len(todo)} more results to read their live text")
+        sem = asyncio.Semaphore(5)
+
+        async def get(url: str) -> FetchResult | None:
+            async with sem:
+                try:
+                    return await http.fetch(url, "googlebot")
+                except Exception:
+                    return None
+
+        fetched = await asyncio.gather(*(get(r.url) for r in todo))
+        found = 0
+        for r, fr in zip(todo, fetched, strict=True):
+            if fr is None or not fr.html:
+                continue
+            terms, _ = diff.planted_spam(fr.html, r.url)
+            if terms:
+                found += 1
+                flags[r.url] = (True, f"live page holds planted gambling text ({', '.join(terms[:4])})", "page")
+        if found:
+            await self.step(emit, f"{found} of them hold planted gambling text in the live page")
+        return {r.url: fr for r, fr in zip(todo, fetched, strict=True)}
+
     async def _check_pages(
-        self, spam: list[SearchResult], emit: Emitter, http: Any
+        self,
+        spam: list[SearchResult],
+        emit: Emitter,
+        http: Any,
+        prefetched: dict[str, FetchResult | None] | None = None,
     ) -> list[tuple[SearchResult, FetchResult | None, bool | None]]:
         if not spam:
             return []
         await self.step(emit, f"Checking whether {len(spam)} spam pages are still live")
         sem = asyncio.Semaphore(5)
+        prefetched = prefetched or {}
 
         async def check(url: str) -> FetchResult | None:
+            if prefetched.get(url) is not None:
+                return prefetched[url]
             async with sem:
                 try:
                     return await http.fetch(url, "googlebot")

@@ -10,7 +10,7 @@ from selectolax.lexbor import LexborHTMLParser as HTMLParser
 
 from tools._util import host_of, registrable_host
 from tools.models import DiffResult, FetchResult
-from tools.scoring import is_official, spam_terms, strong_terms
+from tools.scoring import injected_terms, is_official, page_spam_terms, spam_terms, strong_terms
 
 MAX_COMPARE_CHARS = 20_000
 MAX_BLOCK_CHARS = 600
@@ -123,6 +123,25 @@ def hidden_spam_blocks(html: str, base_url: str | None = None) -> list[str]:
             seen_html.add(block)
             blocks.append(block)
     return blocks
+
+
+def planted_spam(html: str, base_url: str | None = None) -> tuple[list[str], list[str]]:
+    """(spam terms, hidden blocks) for gambling spam planted in an ordinary page; ([], blocks) when none.
+
+    Counts as planted: a hidden block with gambling words or a link farm, or an Indonesian slot word
+    (INJECTED_TERMS) anywhere in the visible text. Indian betting words alone in visible text do not
+    count, because honest pages report on betting rackets and warn about rummy apps.
+    """
+    if not html:
+        return [], []
+    blocks = hidden_spam_blocks(html, base_url)
+    text = visible_text(html)
+    terms = page_spam_terms(text + " " + " ".join(blocks))
+    if blocks and not terms:
+        terms = ["hidden link farm"]
+    if blocks or injected_terms(text):
+        return terms, blocks
+    return [], blocks
 
 
 def _spam_in(html: str) -> list[str]:

@@ -6,6 +6,8 @@ GET only when the name points at a third-party host.
 
 It also reads the homepage of each live subdomain once, as Googlebot, because spam is often injected
 into a department or placement subdomain rather than the main site (found on anits.edu.in, Dec 2026).
+It also reads the inner pages linked from the main homepage, because spam words are often slipped into
+ordinary paragraphs of a few inner pages while the homepage stays clean (found on anits.org, Dec 2026).
 """
 
 from __future__ import annotations
@@ -14,7 +16,7 @@ import asyncio
 import logging
 import re
 from dataclasses import dataclass, field
-from urllib.parse import urlsplit
+from urllib.parse import urldefrag, urljoin, urlsplit
 
 import tools.crtsh as crtsh
 import tools.diff as diff_tool
@@ -33,6 +35,11 @@ MAX_SUSPICIOUS_FINDINGS = 20
 MAX_CONTENT_SWEEP = 40  # live subdomain homepages read once as Googlebot
 CONTENT_SWEEP_CONCURRENCY = 6
 CONTENT_SWEEP_TIMEOUT_S = 20.0
+MAX_PAGE_SWEEP = 80  # inner pages linked from the main homepage, read once as Googlebot
+_SKIP_PAGE = re.compile(
+    r"\.(?:pdf|jpe?g|png|gif|svg|webp|ico|docx?|xlsx?|pptx?|zip|rar|7z|apk|exe|mp[34]|css|js|woff2?)$", re.I
+)
+_SKIP_ACTION = re.compile(r"log(?:in|out)|sign(?:in|out|up)|wp-admin|admin|cart|checkout|delete", re.I)
 ENTRY_SEVERITY_CAP = 80
 REQUIRED_HEADERS = (
     "strict-transport-security",
@@ -71,9 +78,34 @@ class _Signals:
     server: str | None = None
     unchecked: list[str] = field(default_factory=list)  # checks that failed: never report clean
     sub_spam: list[_SubSpam] = field(default_factory=list)  # live subdomains serving injected spam
+    page_spam: list[_SubSpam] = field(default_factory=list)  # inner pages with planted gambling text
 
     def has_signal(self) -> bool:
-        return bool(self.flagged or self.dangling or self.old_software or self.sub_spam)
+        return bool(self.flagged or self.dangling or self.old_software or self.sub_spam or self.page_spam)
+
+
+def inner_links(html: str, base_url: str, domain: str, limit: int = MAX_PAGE_SWEEP) -> list[str]:
+    """Same-site page links from the homepage, in page order, without files, fragments or login pages."""
+    site = domain.lower().removeprefix("www.")
+    seen: set[str] = set()
+    out: list[str] = []
+    for href in re.findall(r"""href\s*=\s*["']([^"'#]+)""", html or "", re.I):
+        url = urldefrag(urljoin(base_url, href.strip()))[0]
+        parts = urlsplit(url)
+        host = (parts.hostname or "").lower().removeprefix("www.")
+        path = parts.path or "/"
+        if parts.scheme not in ("http", "https") or host != site:
+            continue
+        if path == "/" and not parts.query or _SKIP_PAGE.search(path) or _SKIP_ACTION.search(path):
+            continue
+        key = path.rstrip("/") + ("?" + parts.query if parts.query else "")
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(url)
+        if len(out) >= limit:
+            break
+    return out
 
 
 def _clean_domain(target: str) -> str:
@@ -133,6 +165,18 @@ def _rule_rank(sig: _Signals) -> list[dict]:
                 "their admin and FTP passwords, and update their CMS and plugins.",
             }
         )
+    if sig.page_spam:
+        pages = ", ".join(urlsplit(x.url).path for x in sig.page_spam[:3])
+        ranked.append(
+            {
+                "vector": f"Planted gambling text in site pages: {pages}",
+                "likelihood": 0.8,
+                "why": "Someone with write access to the site's CMS or database slipped gambling keywords into "
+                "ordinary paragraphs so search engines rank the college's pages for gambling searches.",
+                "fix": "Remove the planted words, check the CMS and database for other edited pages, change every "
+                "admin and database password, and update the CMS and its plugins.",
+            }
+        )
     if sig.header_gaps:
         ranked.append(
             {
@@ -152,6 +196,7 @@ def _signal_lines(sig: _Signals) -> list[str]:
         h = sig.old_software
         lines.append(f"Software: {h.cms} {h.version} (safe from {h.min_safe})")
     lines += [f"Injected spam on subdomain {x.url}: {', '.join(x.terms)}" for x in sig.sub_spam]
+    lines += [f"Planted gambling text on page {x.url}: {', '.join(x.terms)}" for x in sig.page_spam]
     if sig.header_gaps:
         lines.append(f"Missing security headers: {', '.join(sig.header_gaps)}")
     if sig.server:
@@ -221,6 +266,9 @@ class LocksmithAgent(BaseAgent):
         if live_names:
             await self._sweep_subdomains(live_names[:MAX_CONTENT_SWEEP], sig, emit)
 
+        # 2c. Inner pages linked from the main homepage, as Googlebot sees them.
+        await self._sweep_pages(url, domain, sig, emit)
+
         # 3. Homepage, headers and software version (passive).
         await self.step(emit, f"Reading the homepage and software version of {domain}")
         home = await http_tool.fetch(url, profile="desktop")
@@ -272,6 +320,25 @@ class LocksmithAgent(BaseAgent):
                     url=sub.url,
                     data={"subdomain": sub.name, "terms": sub.terms, "hidden_blocks": sub.hidden_blocks,
                           "links": sub.links, "source": "subdomain sweep"},
+                )
+            )
+        for page in sig.page_spam:
+            evidence = [f"gambling terms on {page.url}: {', '.join(page.terms)}"]
+            if page.excerpt:
+                evidence.append(f"text: \"{page.excerpt}\"")
+            if page.links:
+                evidence.append("links to: " + ", ".join(page.links))
+            findings.append(
+                Finding(
+                    agent=self.name,
+                    kind="injected_spam",
+                    severity=80,
+                    summary=f"The page {urlsplit(page.url).path} on {domain} carries planted gambling text "
+                    f"({', '.join(page.terms[:4])}).",
+                    evidence=evidence,
+                    url=page.url,
+                    data={"page": page.url, "terms": page.terms, "hidden_blocks": page.hidden_blocks,
+                          "links": page.links, "excerpt": page.excerpt, "source": "page sweep"},
                 )
             )
         if sig.old_software:
@@ -360,6 +427,47 @@ class LocksmithAgent(BaseAgent):
         if sig.sub_spam:
             await self.step(emit, f"Found injected spam on {len(sig.sub_spam)} subdomain(s): "
                             + ", ".join(s.name for s in sig.sub_spam[:5]))
+
+    async def _sweep_pages(self, home_url: str, domain: str, sig: _Signals, emit: Emitter) -> None:
+        """Read the inner pages linked from the homepage once as Googlebot and record planted gambling text."""
+        try:
+            home = await asyncio.wait_for(
+                http_tool.fetch(home_url, profile="googlebot", timeout=CONTENT_SWEEP_TIMEOUT_S),
+                CONTENT_SWEEP_TIMEOUT_S + 5,
+            )
+        except Exception:  # noqa: BLE001 - no homepage, nothing to follow
+            return
+        links = inner_links(home.html or "", home.final_url or home_url, domain)
+        if not links:
+            return
+        await self.step(emit, f"Reading {len(links)} inner pages of {domain} as Google sees them")
+        sem = asyncio.Semaphore(CONTENT_SWEEP_CONCURRENCY)
+
+        async def one(url: str) -> _SubSpam | None:
+            async with sem:
+                try:
+                    res = await asyncio.wait_for(
+                        http_tool.fetch(url, profile="googlebot", timeout=CONTENT_SWEEP_TIMEOUT_S),
+                        CONTENT_SWEEP_TIMEOUT_S + 5,
+                    )
+                except Exception:  # noqa: BLE001 - an unreachable page is not evidence either way
+                    return None
+            html = res.html or ""
+            terms, blocks = diff_tool.planted_spam(html, url)
+            if not terms:
+                return None
+            if blocks:
+                excerpt = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", " ".join(blocks))).strip()[:200]
+            else:
+                excerpt = scoring_tool.injected_excerpt(diff_tool.visible_text(html))
+            return _SubSpam(urlsplit(url).path or "/", url, terms, len(blocks),
+                            diff_tool.outbound_domains(html, url)[:10], excerpt)
+
+        results = await asyncio.gather(*(one(u) for u in links))
+        sig.page_spam = [r for r in results if r is not None]
+        if sig.page_spam:
+            await self.step(emit, f"Found planted gambling text on {len(sig.page_spam)} page(s): "
+                            + ", ".join(s.name for s in sig.page_spam[:5]))
 
     async def _entry_point(self, sig: _Signals, emit: Emitter) -> Finding:
         rules = _rule_rank(sig)

@@ -96,6 +96,30 @@ def page_spam_terms(text: str) -> list[str]:
     return terms if strong_terms(terms) else []
 
 
+# Indonesian slot words with no ordinary meaning on an Indian site, so even one in a page's own text
+# was planted there (anits.org, Dec 2026: "the National Service Scheme Togel Online"). "toto" and
+# "bandar" are left out: one is a name, the other is Hindi and Telugu for "port".
+INJECTED_TERMS: tuple[str, ...] = (
+    "gacor", "togel", "maxwin", "situs slot", "slot88", "slot online", "judi", "rtp live",
+)  # fmt: skip
+
+
+def injected_terms(text: str) -> list[str]:
+    """Planted-only slot words found in the text, in list order."""
+    if not text:
+        return []
+    return [term for term in INJECTED_TERMS if _WORD_PATTERNS[term].search(text)]
+
+
+def injected_excerpt(text: str, before: int = 100, after: int = 60) -> str:
+    """The text around the first planted slot word, or "" when there is none."""
+    for term in INJECTED_TERMS:
+        m = _WORD_PATTERNS[term].search(text or "")
+        if m:
+            return text[max(0, m.start() - before): m.end() + after].strip()
+    return ""
+
+
 def is_official(domain: str) -> bool:
     """True for Indian government, NIC, college and university domains. Accepts a URL or a host."""
     host = host_of(domain)
