@@ -2,10 +2,10 @@
 # Needs uv.lock at the repo root; generate it with the main session's `uv lock`, not from here.
 FROM python:3.14-slim
 
-# WeasyPrint system libraries for PDF reports. Telugu text needs the Noto fonts.
+# WeasyPrint system libraries for PDF reports. fonts-noto-core includes Noto Sans Telugu.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b fonts-noto-core fonts-noto-ui-indic \
+      libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b fonts-noto-core \
  && rm -rf /var/lib/apt/lists/*
 
 # uv, copied from the official image. Pin a version here once the team settles on one.
