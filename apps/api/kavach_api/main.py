@@ -40,6 +40,7 @@ from .sinks import Broadcaster, ReplayRecorder, StoreSink
 from .stats import regions, timeseries
 from .stix import to_stix
 from .store import PgStore, Store, open_store
+from .usage import usage_report
 
 log = logging.getLogger("kavach.api")
 
@@ -415,6 +416,12 @@ def create_app(deps: AppDeps | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="scan not found")
         findings = await app.state.store.get_findings(sid)
         return JSONResponse(to_stix(scan, findings), media_type="application/stix+json;version=2.1")
+
+    @app.get("/api/usage")
+    async def get_usage() -> dict[str, Any]:
+        """Free-tier limits and usage. Not in PUBLIC_ROUTES, so the auth middleware requires a session."""
+        st = app.state
+        return await usage_report(st.settings, store=st.store)
 
     @app.get("/api/health")
     async def health() -> dict[str, Any]:

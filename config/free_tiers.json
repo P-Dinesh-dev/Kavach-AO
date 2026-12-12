@@ -1,0 +1,160 @@
+{
+  "note": "Free-tier limits are approximate, written from public vendor pages in Dec 2026. The owner can edit any value in this file when a vendor changes its plan; nothing else needs to change. ledger: true means this app logs its own calls (tools/usage.py), so 'used' comes from that log. live_field names a value from the live provider check that replaces the local count. env_vars holds variable NAMES only; the first name is the key that gets a fingerprint, and a service counts as configured when all its variables are set. No key value is ever stored or shown here. Per-model and per-day counters reset at UTC midnight unless the provider says otherwise (noted in rotate_hint). Check the provider console for the authoritative numbers.",
+  "services": [
+    {
+      "id": "groq",
+      "name": "Groq (primary LLM)",
+      "category": "llm",
+      "ledger": true,
+      "env_vars": ["GROQ_API_KEY"],
+      "limits": [
+        {"label": "gpt-oss-20b requests per day (approx.)", "metric": "requests", "period": "day", "limit": 1000, "per_model": "openai/gpt-oss-20b"},
+        {"label": "gpt-oss-20b tokens per day (approx.)", "metric": "tokens", "period": "day", "limit": 200000, "per_model": "openai/gpt-oss-20b"},
+        {"label": "gpt-oss-120b requests per day (approx.)", "metric": "requests", "period": "day", "limit": 1000, "per_model": "openai/gpt-oss-120b"},
+        {"label": "gpt-oss-120b tokens per day (approx.)", "metric": "tokens", "period": "day", "limit": 200000, "per_model": "openai/gpt-oss-120b"}
+      ],
+      "docs_url": "https://console.groq.com/docs/rate-limits",
+      "console_url": "https://console.groq.com/settings/limits",
+      "rotate_hint": "When exhausted: add a second Groq key from another Groq project, or let LiteLLM fall back to Gemini or OpenRouter (settings.model_fallbacks). Per-model daily limits reset at UTC midnight (approx.)."
+    },
+    {
+      "id": "gemini",
+      "name": "Google Gemini API (fallback LLM and embeddings)",
+      "category": "llm",
+      "ledger": true,
+      "env_vars": ["GEMINI_API_KEY"],
+      "limits": [
+        {"label": "requests per day (conservative; check AI Studio for exact)", "metric": "requests", "period": "day", "limit": 250}
+      ],
+      "docs_url": "https://ai.google.dev/gemini-api/docs/rate-limits",
+      "console_url": "https://aistudio.google.com/",
+      "rotate_hint": "When exhausted: create a key in another AI Studio project, or move Gemini down the model_fallbacks order. Gemini quotas reset at midnight Pacific time, so this UTC day count is only approximate. Embeddings use the same key."
+    },
+    {
+      "id": "openrouter",
+      "name": "OpenRouter (free models)",
+      "category": "llm",
+      "ledger": true,
+      "env_vars": ["OPENROUTER_API_KEY"],
+      "limits": [
+        {"label": "free-model requests per day (no credits on account)", "metric": "requests", "period": "day", "limit": 50}
+      ],
+      "docs_url": "https://openrouter.ai/docs/limits",
+      "console_url": "https://openrouter.ai/settings/keys",
+      "rotate_hint": "When exhausted: add a few USD of credits to lift the free-tier cap (the live check shows is_free_tier), or create a new key. Free-model daily limits reset at UTC midnight (approx.)."
+    },
+    {
+      "id": "serpapi",
+      "name": "SerpAPI (Google results for India)",
+      "category": "search",
+      "ledger": true,
+      "env_vars": ["SERPAPI_API_KEY"],
+      "limits": [
+        {"label": "searches per month (free plan)", "metric": "searches", "period": "month", "limit": 250, "live_field": "this_month_usage"}
+      ],
+      "docs_url": "https://serpapi.com/pricing",
+      "console_url": "https://serpapi.com/dashboard",
+      "rotate_hint": "The quota belongs to the account, so a new key only helps if it comes from another SerpAPI account. Otherwise wait for the monthly reset. tools/search.py refuses live calls at 230 a month as a margin. Brave, if configured, keeps working."
+    },
+    {
+      "id": "brave",
+      "name": "Brave Search API (not configured by default)",
+      "category": "search",
+      "ledger": true,
+      "env_vars": ["BRAVE_API_KEY"],
+      "limits": [
+        {"label": "queries per month (approx. free credit)", "metric": "requests", "period": "month", "limit": 1000}
+      ],
+      "docs_url": "https://brave.com/search/api/",
+      "console_url": "https://api-dashboard.search.brave.com/",
+      "rotate_hint": "Check the Brave dashboard for the current plan's query allowance; the number here is approximate. When exhausted, SerpAPI remains as the other search source."
+    },
+    {
+      "id": "langfuse",
+      "name": "Langfuse Cloud (tracing, Hobby)",
+      "category": "tracing",
+      "ledger": false,
+      "env_vars": ["LANGFUSE_SECRET_KEY", "LANGFUSE_PUBLIC_KEY"],
+      "limits": [
+        {"label": "observation units per month (Hobby plan)", "metric": "requests", "period": "month", "limit": 50000, "unit": "units"}
+      ],
+      "docs_url": "https://langfuse.com/pricing",
+      "console_url": "https://cloud.langfuse.com/",
+      "rotate_hint": "Usage is not counted here. When the monthly units run out, tracing stops silently and model calls still work. Rotate the key pair in Langfuse project settings and update both variables."
+    },
+    {
+      "id": "supabase",
+      "name": "Supabase (Postgres, Free)",
+      "category": "database",
+      "ledger": false,
+      "env_vars": ["SUPABASE_SECRET_KEY", "DATABASE_URL"],
+      "limits": [
+        {"label": "database size (Free plan)", "metric": "storage_mb", "period": "once", "limit": 500, "live_field": "database_mb"}
+      ],
+      "docs_url": "https://supabase.com/pricing",
+      "console_url": "https://supabase.com/dashboard",
+      "rotate_hint": "Free projects pause after a period of inactivity and cannot grow past 500 MB. Old scan rows are the usual cause; deleting them needs the owner's go-ahead, or upgrade the plan. To rotate, reset the database password in Project Settings and update DATABASE_URL."
+    },
+    {
+      "id": "vercel",
+      "name": "Vercel (Hobby, frontend hosting)",
+      "category": "hosting",
+      "ledger": false,
+      "env_vars": ["VERCEL_TOKEN"],
+      "limits": [],
+      "docs_url": "https://vercel.com/docs/limits",
+      "console_url": "https://vercel.com/dashboard",
+      "rotate_hint": "Hobby is for non-commercial use. Bandwidth and function limits are on the Vercel Usage page and are not tracked here. To rotate, create a new token under Account Settings and revoke the old one."
+    },
+    {
+      "id": "azure",
+      "name": "Microsoft Azure for Students",
+      "category": "cloud",
+      "ledger": false,
+      "env_vars": ["AZURE_SUBSCRIPTION_ID"],
+      "limits": [
+        {"label": "Azure for Students credit (one-time)", "metric": "credit_usd", "period": "once", "limit": 100}
+      ],
+      "docs_url": "https://azure.microsoft.com/free/students/",
+      "console_url": "https://portal.azure.com/",
+      "rotate_hint": "The remaining credit is not readable here (no billing API). Check Cost Management in the Azure portal. If a service principal secret leaks, rotate it in Entra ID."
+    },
+    {
+      "id": "sarvam",
+      "name": "Sarvam AI (Telugu translation)",
+      "category": "llm",
+      "ledger": false,
+      "env_vars": ["SARVAM_API_KEY"],
+      "limits": [
+        {"label": "free credit, one-time (INR)", "metric": "credit_usd", "period": "once", "limit": 1000, "unit": "INR"}
+      ],
+      "docs_url": "https://docs.sarvam.ai/",
+      "console_url": "https://dashboard.sarvam.ai/",
+      "rotate_hint": "Credit is not read here; check the Sarvam dashboard. When it runs out, Telugu text falls back to the LLM translator."
+    },
+    {
+      "id": "google_safe_browsing",
+      "name": "Google Safe Browsing",
+      "category": "other",
+      "ledger": false,
+      "env_vars": ["GOOGLE_SAFE_BROWSING_API_KEY"],
+      "limits": [
+        {"label": "lookups per day (approx. default quota)", "metric": "requests", "period": "day", "limit": 10000}
+      ],
+      "docs_url": "https://developers.google.com/safe-browsing/v4/usage-limits",
+      "console_url": "https://console.cloud.google.com/apis/dashboard",
+      "rotate_hint": "Lookups are not counted here. To rotate, create a new key in Google Cloud restricted to the Safe Browsing API and delete the old one."
+    },
+    {
+      "id": "telegram",
+      "name": "Telegram Bot API (alerts)",
+      "category": "other",
+      "ledger": false,
+      "env_vars": ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"],
+      "limits": [],
+      "docs_url": "https://core.telegram.org/bots/faq",
+      "console_url": "https://web.telegram.org/",
+      "rotate_hint": "The Bot API is free and has no quota tracked here (Telegram throttles bursts). To rotate, revoke the token with BotFather (/revoke) and update TELEGRAM_BOT_TOKEN."
+    }
+  ]
+}

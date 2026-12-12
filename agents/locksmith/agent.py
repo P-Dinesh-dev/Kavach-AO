@@ -3,18 +3,25 @@
 Reads only public certificate logs, DNS records, the homepage and its headers. It never logs in,
 probes, or fetches gambling-named hosts. Dangling subdomains are checked by DNS first and by one
 GET only when the name points at a third-party host.
+
+It also reads the homepage of each live subdomain once, as Googlebot, because spam is often injected
+into a department or placement subdomain rather than the main site (found on anits.edu.in, Dec 2026).
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import re
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 import tools.crtsh as crtsh
+import tools.diff as diff_tool
 import tools.dns as dns_tool
 import tools.fingerprint as fingerprint_tool
 import tools.http as http_tool
+import tools.scoring as scoring_tool
 from agents.core import BaseAgent, Emitter, Finding, LLMError
 from agents.locksmith import outdated, prompts, schemas, signatures
 
@@ -23,6 +30,9 @@ log = logging.getLogger("kavach.locksmith")
 MAX_NAMES_RESOLVED = 150
 MAX_HTTP_CHECKS = 20
 MAX_SUSPICIOUS_FINDINGS = 20
+MAX_CONTENT_SWEEP = 40  # live subdomain homepages read once as Googlebot
+CONTENT_SWEEP_CONCURRENCY = 6
+CONTENT_SWEEP_TIMEOUT_S = 20.0
 ENTRY_SEVERITY_CAP = 80
 REQUIRED_HEADERS = (
     "strict-transport-security",
@@ -42,6 +52,16 @@ class _Dangling:
 
 
 @dataclass
+class _SubSpam:
+    name: str
+    url: str
+    terms: list[str]
+    hidden_blocks: int
+    links: list[str]  # foreign domains linked from the page (link-farm evidence)
+    excerpt: str
+
+
+@dataclass
 class _Signals:
     domain: str
     flagged: dict[str, str] = field(default_factory=dict)  # gambling-style name -> term
@@ -50,9 +70,10 @@ class _Signals:
     header_gaps: list[str] = field(default_factory=list)  # data only, never a finding
     server: str | None = None
     unchecked: list[str] = field(default_factory=list)  # checks that failed: never report clean
+    sub_spam: list[_SubSpam] = field(default_factory=list)  # live subdomains serving injected spam
 
     def has_signal(self) -> bool:
-        return bool(self.flagged or self.dangling or self.old_software)
+        return bool(self.flagged or self.dangling or self.old_software or self.sub_spam)
 
 
 def _clean_domain(target: str) -> str:
@@ -100,6 +121,18 @@ def _rule_rank(sig: _Signals) -> list[dict]:
                 "fix": "Review DNS zone changes and registrar logins, then remove every record you do not recognise.",
             }
         )
+    if sig.sub_spam:
+        names = ", ".join(x.name for x in sig.sub_spam[:3])
+        ranked.append(
+            {
+                "vector": f"Compromised subdomain site(s): {names}",
+                "likelihood": 0.8,
+                "why": "A separately hosted department or placement site was hacked and serves gambling spam "
+                "under the official name; these smaller sites are often less patched than the main site.",
+                "fix": "Take the affected subdomain sites offline or restore them from a clean backup, change "
+                "their admin and FTP passwords, and update their CMS and plugins.",
+            }
+        )
     if sig.header_gaps:
         ranked.append(
             {
@@ -118,6 +151,7 @@ def _signal_lines(sig: _Signals) -> list[str]:
     if sig.old_software:
         h = sig.old_software
         lines.append(f"Software: {h.cms} {h.version} (safe from {h.min_safe})")
+    lines += [f"Injected spam on subdomain {x.url}: {', '.join(x.terms)}" for x in sig.sub_spam]
     if sig.header_gaps:
         lines.append(f"Missing security headers: {', '.join(sig.header_gaps)}")
     if sig.server:
@@ -153,12 +187,15 @@ class LocksmithAgent(BaseAgent):
         dns_errors = 0
         resolved = names[:MAX_NAMES_RESOLVED]
         to_fetch: list[tuple[str, signatures.Provider, str]] = []
+        live_names: list[str] = []
         if resolved:
             await self.step(emit, f"Checking where {len(resolved)} names point (DNS)")
             infos = await dns_tool.resolve_many(resolved, concurrency=10)
             for info in infos:
                 if info.error:
                     dns_errors += 1
+                elif not info.nxdomain and (info.a or info.aaaa or info.cname) and info.name not in sig.flagged:
+                    live_names.append(info.name)
                 provider, cname = signatures.provider_for(info.cname)
                 if provider is None:
                     continue
@@ -179,6 +216,10 @@ class LocksmithAgent(BaseAgent):
                     sig.dangling.append(
                         _Dangling(name, provider.name, "fingerprint", cname, f'page says "{hit}"')
                     )
+
+        # 2b. Content of every live subdomain's homepage, as Googlebot sees it.
+        if live_names:
+            await self._sweep_subdomains(live_names[:MAX_CONTENT_SWEEP], sig, emit)
 
         # 3. Homepage, headers and software version (passive).
         await self.step(emit, f"Reading the homepage and software version of {domain}")
@@ -212,6 +253,25 @@ class LocksmithAgent(BaseAgent):
                     evidence=[d.evidence],
                     url=f"https://{d.name}/",
                     data={"name": d.name, "provider": d.provider, "method": d.method, "cname": d.cname},
+                )
+            )
+        for sub in sig.sub_spam:
+            evidence = [f"gambling terms on {sub.url}: {', '.join(sub.terms)}"]
+            if sub.hidden_blocks:
+                evidence.append(f"{sub.hidden_blocks} hidden block(s): {sub.excerpt}")
+            if sub.links:
+                evidence.append("links to: " + ", ".join(sub.links))
+            findings.append(
+                Finding(
+                    agent=self.name,
+                    kind="injected_spam",
+                    severity=85,
+                    summary=f"Subdomain {sub.name} serves injected gambling spam "
+                    f"({', '.join(sub.terms[:4])}) to Google.",
+                    evidence=evidence,
+                    url=sub.url,
+                    data={"subdomain": sub.name, "terms": sub.terms, "hidden_blocks": sub.hidden_blocks,
+                          "links": sub.links, "source": "subdomain sweep"},
                 )
             )
         if sig.old_software:
@@ -267,6 +327,39 @@ class LocksmithAgent(BaseAgent):
 
         findings.append(await self._entry_point(sig, emit))
         return findings
+
+    async def _sweep_subdomains(self, names: list[str], sig: _Signals, emit: Emitter) -> None:
+        """Read each live subdomain's homepage once as Googlebot and record injected gambling spam."""
+        await self.step(emit, f"Reading the homepages of {len(names)} live subdomains as Google sees them")
+        sem = asyncio.Semaphore(CONTENT_SWEEP_CONCURRENCY)
+
+        async def one(name: str) -> _SubSpam | None:
+            url = f"https://{name}/"
+            async with sem:
+                try:
+                    res = await asyncio.wait_for(
+                        http_tool.fetch(url, profile="googlebot", timeout=CONTENT_SWEEP_TIMEOUT_S),
+                        CONTENT_SWEEP_TIMEOUT_S + 5,
+                    )
+                except Exception:  # noqa: BLE001 - an unreachable subdomain is not evidence either way
+                    return None
+            html = res.html or ""
+            if not html:
+                return None
+            blocks = diff_tool.hidden_spam_blocks(html, url)
+            # Strong gambling terms are required, in visible text or in a hidden block: ordinary words
+            # such as "slot" or "scatter" on a department page never count on their own.
+            terms = scoring_tool.page_spam_terms(diff_tool.visible_text(html) + " " + " ".join(blocks))
+            if not terms:
+                return None
+            excerpt = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", " ".join(blocks))).strip()[:200]
+            return _SubSpam(name, url, terms, len(blocks), diff_tool.outbound_domains(html, url)[:10], excerpt)
+
+        results = await asyncio.gather(*(one(n) for n in names))
+        sig.sub_spam = [r for r in results if r is not None]
+        if sig.sub_spam:
+            await self.step(emit, f"Found injected spam on {len(sig.sub_spam)} subdomain(s): "
+                            + ", ".join(s.name for s in sig.sub_spam[:5]))
 
     async def _entry_point(self, sig: _Signals, emit: Emitter) -> Finding:
         rules = _rule_rank(sig)

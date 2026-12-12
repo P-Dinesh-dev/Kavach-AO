@@ -38,6 +38,29 @@ def _extract_json(text: str) -> str:
     return text[start:] if start > 0 else text
 
 
+def _log_usage(model: str, kind: str, *, ok: bool, resp: object = None) -> None:
+    """Usage ledger entry (tools/usage.py) for one litellm call. Approved edit: logging is wrapped so it
+    can never break a model call. Stores counts, tokens and rate-limit headers only; no prompts or keys."""
+    try:
+        from tools.usage import parse_model, record
+
+        provider, name = parse_model(model)
+        usage = getattr(resp, "usage", None)
+        hidden = getattr(resp, "_hidden_params", None)
+        headers = hidden.get("additional_headers") if isinstance(hidden, dict) else None
+        record(
+            provider,
+            model=name,
+            kind=kind,
+            ok=ok,
+            tokens_in=getattr(usage, "prompt_tokens", 0) or 0,
+            tokens_out=getattr(usage, "completion_tokens", 0) or 0,
+            headers=headers,
+        )
+    except Exception:  # noqa: BLE001 - usage logging must never break a model call
+        pass
+
+
 class LLM:
     def __init__(self, settings: Settings | None = None):
         self.s = settings or get_settings()
@@ -150,6 +173,7 @@ class LLM:
                 resp = await litellm.acompletion(**kwargs)
                 text = resp.choices[0].message.content or ""
                 usage = getattr(resp, "usage", None)
+                _log_usage(model, "completion", ok=True, resp=resp)  # usage ledger (approved edit)
                 self._trace_end(gen, output=text, usage=usage)
                 if emit:
                     await emit.emit(
@@ -163,6 +187,7 @@ class LLM:
                 return text
             except Exception as e:  # provider down, rate limited, etc. -> next model
                 self._trace_end(gen, error=f"{type(e).__name__}: {e}")
+                _log_usage(model, "completion", ok=False)  # usage ledger (approved edit)
                 log.warning("model %s failed: %s", model, e)
                 errors.append(f"{model}: {type(e).__name__}: {str(e)[:200]}")
         raise LLMError("all models failed: " + " | ".join(errors))
@@ -223,9 +248,11 @@ class LLM:
                         parts.append(delta)
                         yield delta
                 self._trace_end(gen, output="".join(parts))
+                _log_usage(model, "stream", ok=True)  # usage ledger (approved edit)
                 return
             except Exception as e:
                 self._trace_end(gen, error=f"{type(e).__name__}: {e}")
+                _log_usage(model, "stream", ok=False)  # usage ledger (approved edit)
                 if parts:  # already streamed text to the viewer: don't splice another model's answer on
                     raise LLMError(f"{model} failed mid-stream: {e}") from e
                 errors.append(f"{model}: {e}")
@@ -236,7 +263,12 @@ class LLM:
         self._configure()
         import litellm
 
-        resp = await litellm.aembedding(model=self.s.embedding_model, input=texts, dimensions=768)
+        try:
+            resp = await litellm.aembedding(model=self.s.embedding_model, input=texts, dimensions=768)
+        except Exception:
+            _log_usage(self.s.embedding_model, "embedding", ok=False)  # usage ledger (approved edit)
+            raise
+        _log_usage(self.s.embedding_model, "embedding", ok=True, resp=resp)  # usage ledger (approved edit)
         return [d["embedding"] for d in resp.data]
 
 

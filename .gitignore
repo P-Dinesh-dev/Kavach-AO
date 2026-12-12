@@ -25,4 +25,5 @@ data/reports/
 evals/results/
 data/cache/
 data/models/
+data/usage/
 *.uvlauncher.bak

@@ -15,10 +15,20 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from agents.core import get_settings
+from tools import usage as _usage
 from tools._util import cache_file, cache_read, cache_write, get_retrying, host_of
 from tools.models import SearchResult
 
 log = logging.getLogger("kavach.tools.search")
+
+
+def _log_call(provider: str, resp, error: str | None) -> None:
+    """Usage ledger entry for one real (non-cached) request. Logging must never break a search."""
+    try:
+        _usage.record(provider, kind="search", ok=error is None and resp is not None,
+                      headers=dict(resp.headers) if resp is not None else None)
+    except Exception:  # noqa: BLE001
+        pass
 
 SERPAPI_URL = "https://serpapi.com/search.json"
 BRAVE_URL = "https://api.search.brave.com/res/v1/web/search"
@@ -112,6 +122,7 @@ async def serp_search(query: str, num: int = 10, *, page: int = 0) -> list[Searc
         "api_key": settings.serpapi_api_key,
     }
     resp, error = await get_retrying(SERPAPI_URL, params=params, timeout=settings.http_timeout_s)
+    _log_call("serpapi", resp, error)
     if error or resp is None:
         log.warning("SerpAPI search failed: %s", error)
         return []
@@ -148,6 +159,7 @@ async def brave_search(query: str, num: int = 10) -> list[SearchResult]:
     headers = {"X-Subscription-Token": settings.brave_api_key, "Accept": "application/json"}
     params = {"q": query, "count": count, "country": "in", "search_lang": "en"}
     resp, error = await get_retrying(BRAVE_URL, params=params, headers=headers, timeout=settings.http_timeout_s)
+    _log_call("brave", resp, error)
     if error or resp is None:
         log.warning("Brave search failed: %s", error)
         return []

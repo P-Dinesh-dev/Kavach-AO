@@ -9,6 +9,7 @@ const LINKS = [
   { href: "/scan", label: "Scan", protected: true },
   { href: "/theatre", label: "Theatre", protected: true },
   { href: "/evidence", label: "Evidence", protected: true },
+  { href: "/usage", label: "Usage", protected: true },
   { href: "/watchlist", label: "Watchlist", protected: true },
   { href: "/check", label: "Check a link", protected: false },
   { href: "/health", label: "India health", protected: false },

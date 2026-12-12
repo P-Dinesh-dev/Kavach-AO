@@ -22,7 +22,8 @@ if TYPE_CHECKING:
     from tools.models import FetchResult, Score, SearchResult
 
 QUERY_GROUPS: tuple[tuple[str, list[str]], ...] = (
-    ("Indonesian slot terms", ["gacor", "togel", "maxwin", "situs slot", "slot88", "toto"]),
+    ("Indonesian slot and lottery terms",
+     ["gacor", "togel", "maxwin", "situs slot", "slot88", "toto", "bandar", "judi", "slot online"]),
     ("Indian rummy, satta and APK terms", ["rummy", "satta", "matka", "teen patti", "aviator", "apk"]),
     ("casino or betting", ["casino", "betting"]),
 )

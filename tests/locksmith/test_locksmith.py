@@ -249,3 +249,44 @@ async def test_crtsh_outage_is_retry_later_not_clean(tmp_path, monkeypatch):
     findings = await make_agent(tmp_path).run(DOMAIN, null_emitter())
     assert kinds(findings) == ["retry_later"]
     assert "certificate logs" in findings[0].summary
+
+
+SPAM_PAGE = (
+    "<html><body><h1>Placement cell</h1>"
+    '<div style="display:none">bandar togel toto macau situs slot online gacor '
+    '<a href="https://primatoto.example/">daftar</a></div></body></html>'
+)
+CLEAN_DEPT = "<html><body><h1>Mechanical</h1><p>Lab time slots and scatter plots for the course.</p></body></html>"
+
+
+async def test_subdomain_with_injected_spam_is_reported(tmp_path, monkeypatch):
+    world = World(
+        names=[f"placements.{DOMAIN}", f"mech.{DOMAIN}"],
+        pages={f"placements.{DOMAIN}": SPAM_PAGE, f"mech.{DOMAIN}": CLEAN_DEPT},
+    )
+    world.install(monkeypatch)
+    findings = await make_agent(tmp_path).run(DOMAIN, null_emitter())
+
+    spam = by_kind(findings, "injected_spam")
+    assert len(spam) == 1, kinds(findings)
+    assert spam[0].url == f"https://placements.{DOMAIN}/"
+    assert spam[0].severity == 85
+    assert "togel" in spam[0].data["terms"]
+    assert spam[0].data["hidden_blocks"] == 1
+    assert "clean" not in kinds(findings)
+    assert kinds(findings)[-1] == "entry_point"
+
+
+async def test_ordinary_slot_words_on_a_department_page_are_not_spam(tmp_path, monkeypatch):
+    world = World(names=[f"mech.{DOMAIN}"], pages={f"mech.{DOMAIN}": CLEAN_DEPT})
+    world.install(monkeypatch)
+    findings = await make_agent(tmp_path).run(DOMAIN, null_emitter())
+    assert kinds(findings) == ["clean"]
+
+
+async def test_gambling_named_subdomain_is_not_swept(tmp_path, monkeypatch):
+    world = World(names=[f"satta.{DOMAIN}"], pages={f"satta.{DOMAIN}": SPAM_PAGE})
+    world.install(monkeypatch)
+    findings = await make_agent(tmp_path).run(DOMAIN, null_emitter())
+    assert not any("satta" in u for u in world.fetched)
+    assert by_kind(findings, "injected_spam") == []
