@@ -34,6 +34,7 @@ class World:
         self.home_html = home_html
         self.block_googlebot = block_googlebot
         self.fetched: list[str] = []
+        self.profiles: list[tuple[str, str]] = []
 
     def install(self, monkeypatch):
         async def cert_names(domain):
@@ -49,6 +50,9 @@ class World:
 
         async def fetch(url, profile="desktop", **kw):
             self.fetched.append(url)
+            self.profiles.append((url, profile))
+            if self.block_googlebot and profile == "googlebot":
+                return FetchResult(url=url, profile=profile, status=403, title="403 Forbidden", html="<h1>403</h1>")
             if url == HOME:
                 return FetchResult(
                     url=url, profile=profile, status=None if self.home_timeout else 200,
@@ -384,3 +388,11 @@ async def test_slow_inner_pages_are_cut_off_and_listed_as_unchecked(tmp_path, mo
     findings = await make_agent(tmp_path).run(DOMAIN, null_emitter())
     assert [f.url for f in by_kind(findings, "injected_spam")] == [f"https://{DOMAIN}/NSS"]
     assert "clean" not in kinds(findings)
+
+
+async def test_inner_pages_of_a_googlebot_blocking_site_are_read_once_as_a_phone(tmp_path, monkeypatch):
+    world = World(home_html='<a href="/nss/">NSS</a>', pages={f"{DOMAIN}/nss": PLANTED}, block_googlebot=True)
+    world.install(monkeypatch)
+    findings = await make_agent(tmp_path).run(DOMAIN, null_emitter())
+    assert [f.url for f in by_kind(findings, "injected_spam")] == [f"https://{DOMAIN}/nss/"]
+    assert [p for u, p in world.profiles if u.endswith("/nss/")] == ["mobile_google"]

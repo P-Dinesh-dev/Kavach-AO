@@ -34,7 +34,7 @@ MAX_NAMES_RESOLVED = 150
 MAX_HTTP_CHECKS = 20
 MAX_SUSPICIOUS_FINDINGS = 20
 MAX_CONTENT_SWEEP = 40  # live subdomain homepages read once as Googlebot
-CONTENT_SWEEP_CONCURRENCY = 6
+CONTENT_SWEEP_CONCURRENCY = 8
 CONTENT_SWEEP_TIMEOUT_S = 20.0
 MAX_PAGE_SWEEP = 80  # inner pages linked from the main homepage, read once as Googlebot
 # Each sweep gets its own wall-clock budget inside the agent's time limit; pages not read in time are
@@ -483,15 +483,22 @@ class LocksmithAgent(BaseAgent):
         links = inner_links(home.html or "", home.final_url or home_url, domain)
         if not links:
             return
-        await self.step(emit, f"Reading {len(links)} inner pages of {domain} as Google sees them")
+        # A site that refused the fake Googlebot on its homepage refuses it everywhere: read the inner
+        # pages straight away as the phone visitor, one request per page instead of two.
+        blocked = home.profile != "googlebot"
+        view = "a phone visitor from Google" if blocked else "Google"
+        await self.step(emit, f"Reading {len(links)} inner pages of {domain} as {view} sees them")
         sem = asyncio.Semaphore(CONTENT_SWEEP_CONCURRENCY)
+
+        async def read(url: str):
+            if blocked:
+                return await http_tool.fetch(url, profile="mobile_google", timeout=CONTENT_SWEEP_TIMEOUT_S)
+            return await http_tool.fetch_seen(url, timeout=CONTENT_SWEEP_TIMEOUT_S)
 
         async def one(url: str) -> _SubSpam | None:
             async with sem:
                 try:
-                    res = await asyncio.wait_for(
-                        http_tool.fetch_seen(url, timeout=CONTENT_SWEEP_TIMEOUT_S), 2 * CONTENT_SWEEP_TIMEOUT_S + 5
-                    )
+                    res = await asyncio.wait_for(read(url), 2 * CONTENT_SWEEP_TIMEOUT_S + 5)
                 except Exception:  # noqa: BLE001 - an unreachable page is not evidence either way
                     return None
             html = res.html or ""
