@@ -21,6 +21,14 @@
 	handle @vnc1_ws {
 		forward_auth api:8000 {
 			uri /api/auth/verify
+			# The ticket check is a plain GET: drop the client's WebSocket upgrade headers,
+			# otherwise the API sees a WebSocket handshake on /api/auth/verify and rejects it.
+			header_up -Connection
+			header_up -Upgrade
+			header_up -Sec-WebSocket-Key
+			header_up -Sec-WebSocket-Version
+			header_up -Sec-WebSocket-Extensions
+			header_up -Sec-WebSocket-Protocol
 		}
 		uri strip_prefix /vnc/1
 		reverse_proxy desktop1:6080
@@ -30,6 +38,14 @@
 	handle @vnc2_ws {
 		forward_auth api:8000 {
 			uri /api/auth/verify
+			# The ticket check is a plain GET: drop the client's WebSocket upgrade headers,
+			# otherwise the API sees a WebSocket handshake on /api/auth/verify and rejects it.
+			header_up -Connection
+			header_up -Upgrade
+			header_up -Sec-WebSocket-Key
+			header_up -Sec-WebSocket-Version
+			header_up -Sec-WebSocket-Extensions
+			header_up -Sec-WebSocket-Protocol
 		}
 		uri strip_prefix /vnc/2
 		reverse_proxy desktop2:6080
@@ -39,6 +55,14 @@
 	handle @vnc3_ws {
 		forward_auth api:8000 {
 			uri /api/auth/verify
+			# The ticket check is a plain GET: drop the client's WebSocket upgrade headers,
+			# otherwise the API sees a WebSocket handshake on /api/auth/verify and rejects it.
+			header_up -Connection
+			header_up -Upgrade
+			header_up -Sec-WebSocket-Key
+			header_up -Sec-WebSocket-Version
+			header_up -Sec-WebSocket-Extensions
+			header_up -Sec-WebSocket-Protocol
 		}
 		uri strip_prefix /vnc/3
 		reverse_proxy desktop3:6080
