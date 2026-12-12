@@ -490,6 +490,18 @@ class ChameleonAgent(BaseAgent):
         blocked = [LABELS[p] for p, v in views.items() if v.status in (401, 403, 429)]
         if blocked:
             data["blocked_views"] = blocked
+        if decision.kind == "clean" and len(blocked) == len(views):
+            # Every view got a refusal page, so nothing of the real site was seen. Never call that clean.
+            codes = sorted({str(v.status) for v in views.values()})
+            return Finding(
+                agent=self.name,
+                kind="retry_later",
+                severity=0,
+                summary=f"{host} refused every visitor view (HTTP {', '.join(codes)}), so none of its pages "
+                "could be checked. Cannot call it clean; retry later.",
+                url=url,
+                data=data,
+            )
         if decision.kind == "clean" and blocked:
             summary = (
                 f"No cloaking, injected spam or hijacking found on {host}. The site refused the "

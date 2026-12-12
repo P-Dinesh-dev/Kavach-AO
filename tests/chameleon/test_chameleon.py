@@ -355,3 +355,17 @@ async def test_waf_blocked_googlebot_with_no_spam_is_clean_with_caveat(monkeypat
     f = one((await run(make_agent(llm), COLLEGE))[0])
     assert f.kind == "clean" and f.severity == 0
     assert "could not be checked" in f.summary and f.data["blocked_views"] == ["Googlebot"]
+
+
+async def test_site_refusing_every_view_is_retry_later_not_clean(monkeypatch):
+    """Real case (www04.iima.ac.in): 403 to Desktop, Googlebot and Mobile-Google alike. Nothing was seen."""
+    soft404(monkeypatch)
+    denied = "<html><title>403 Forbidden</title></html>"
+    views_from(monkeypatch, {
+        p: page(p, COLLEGE, denied, "403 Forbidden", status=403) for p in ("desktop", "googlebot", "mobile_google")
+    })
+    llm = llm_answer(is_compromised=False, kind="clean", confidence=0.8, explanation="all views identical")
+    f = one((await run(make_agent(llm), COLLEGE))[0])
+    assert f.kind == "retry_later" and f.severity == 0
+    assert "refused every visitor view" in f.summary and "HTTP 403" in f.summary
+    assert len(f.data["blocked_views"]) == 3
