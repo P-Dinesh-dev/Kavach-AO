@@ -30,6 +30,7 @@ COPY tools ./tools
 COPY apps ./apps
 COPY mcp_server ./mcp_server
 COPY evals ./evals
+COPY config ./config
 RUN uv sync --frozen --no-dev --python /usr/local/bin/python
 
 RUN useradd --create-home --uid 1000 kavach \
