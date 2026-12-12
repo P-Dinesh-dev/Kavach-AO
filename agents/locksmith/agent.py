@@ -37,6 +37,10 @@ MAX_CONTENT_SWEEP = 40  # live subdomain homepages read once as Googlebot
 CONTENT_SWEEP_CONCURRENCY = 6
 CONTENT_SWEEP_TIMEOUT_S = 20.0
 MAX_PAGE_SWEEP = 80  # inner pages linked from the main homepage, read once as Googlebot
+# Each sweep gets its own wall-clock budget inside the agent's time limit; pages not read in time are
+# listed as unchecked (never "clean") instead of failing the whole agent (svpec.edu.in, Dec 2026).
+SUB_SWEEP_BUDGET_S = 60.0
+PAGE_SWEEP_BUDGET_S = 75.0
 _SKIP_PAGE = re.compile(
     r"\.(?:pdf|jpe?g|png|gif|svg|webp|ico|docx?|xlsx?|pptx?|zip|rar|7z|apk|exe|mp[34]|css|js|woff2?)$", re.I
 )
@@ -85,6 +89,20 @@ class _Signals:
 
     def has_signal(self) -> bool:
         return bool(self.flagged or self.dangling or self.old_software or self.sub_spam or self.page_spam)
+
+
+async def _gather_within(coros: list, budget_s: float) -> tuple[list, int]:
+    """Run the coroutines together for at most budget_s. Returns (finished results, number cut off)."""
+    if not coros:
+        return [], 0
+    tasks = [asyncio.ensure_future(c) for c in coros]
+    done, pending = await asyncio.wait(tasks, timeout=budget_s)
+    for t in pending:
+        t.cancel()
+    if pending:
+        await asyncio.gather(*pending, return_exceptions=True)
+    results = [t.result() for t in tasks if t in done and not t.cancelled() and t.exception() is None]
+    return results, len(pending)
 
 
 def inner_links(html: str, base_url: str, domain: str, limit: int = MAX_PAGE_SWEEP) -> list[str]:
@@ -429,7 +447,9 @@ class LocksmithAgent(BaseAgent):
             return _SubSpam(name, url, terms, len(blocks), diff_tool.outbound_domains(html, url)[:10], excerpt,
                             digest)
 
-        results = await asyncio.gather(*(one(n) for n in names))
+        results, cut = await _gather_within([one(n) for n in names], SUB_SWEEP_BUDGET_S)
+        if cut:
+            sig.unchecked.append(f"{cut} of {len(names)} subdomain homepages (time limit)")
         # One finding per distinct page: cPanel hosts (mail., webmail., cpanel. ...) often serve the same
         # hacked homepage, which is one infection, not eight (atri.edu.in, Dec 2026).
         groups: dict[str, _SubSpam] = {}
@@ -485,7 +505,9 @@ class LocksmithAgent(BaseAgent):
             return _SubSpam(urlsplit(url).path or "/", url, terms, len(blocks),
                             diff_tool.outbound_domains(html, url)[:10], excerpt)
 
-        results = await asyncio.gather(*(one(u) for u in links))
+        results, cut = await _gather_within([one(u) for u in links], PAGE_SWEEP_BUDGET_S)
+        if cut:
+            sig.unchecked.append(f"{cut} of {len(links)} inner pages (time limit)")
         sig.page_spam = [r for r in results if r is not None]
         if sig.page_spam:
             await self.step(emit, f"Found planted gambling text on {len(sig.page_spam)} page(s): "

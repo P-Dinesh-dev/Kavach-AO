@@ -362,3 +362,25 @@ async def test_hosts_serving_the_same_hacked_page_are_one_finding(tmp_path, monk
     www = spam[1]
     assert sorted(www.data["also_on"]) == [f"mail.{DOMAIN}", f"webmail.{DOMAIN}"]
     assert "2 more host(s)" in www.summary
+
+
+async def test_slow_inner_pages_are_cut_off_and_listed_as_unchecked(tmp_path, monkeypatch):
+    """A slow site must not use up the agent's whole time limit: unread pages are unchecked, not clean."""
+    import asyncio
+
+    import agents.locksmith.agent as lk
+
+    monkeypatch.setattr(lk, "PAGE_SWEEP_BUDGET_S", 0.2)
+    world = World(home_html='<a href="/slow">Slow</a> <a href="/NSS">NSS</a>', pages={f"{DOMAIN}/NSS": PLANTED})
+    world.install(monkeypatch)
+    real_fetch = lk.http_tool.fetch
+
+    async def slow_fetch(url, profile="desktop", **kw):
+        if url.endswith("/slow"):
+            await asyncio.sleep(5)
+        return await real_fetch(url, profile, **kw)
+
+    monkeypatch.setattr("tools.http.fetch", slow_fetch)
+    findings = await make_agent(tmp_path).run(DOMAIN, null_emitter())
+    assert [f.url for f in by_kind(findings, "injected_spam")] == [f"https://{DOMAIN}/NSS"]
+    assert "clean" not in kinds(findings)
