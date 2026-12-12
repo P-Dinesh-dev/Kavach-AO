@@ -1,4 +1,5 @@
 import { evidenceUrl } from "@/lib/api";
+import { withVncTicket } from "@/lib/auth";
 import type { AgentTileState } from "@/lib/derive";
 import { agentColour, formatTime } from "@/lib/format";
 import type { Event } from "@/lib/types";
@@ -51,7 +52,7 @@ export default function AgentTile({ tile }: { tile: AgentTileState }) {
         {tile.desktopUrl && !(FINISHED.has(tile.state ?? "") && tile.screenshotPath) ? (
           // View-only noVNC desktop. The sandbox keeps the remote page away from this origin.
           <iframe
-            src={tile.desktopUrl}
+            src={withVncTicket(tile.desktopUrl)}
             title={`${tile.name} live desktop`}
             className="h-full w-full"
             sandbox="allow-scripts allow-same-origin"

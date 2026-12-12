@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import IndiaMapClient from "@/components/IndiaMapClient";
+import { useEffect, useState } from "react";
 import RegionTable from "@/components/RegionTable";
 import StackedBars from "@/components/StackedBars";
 import { errorMessage, getRegions, getStats, getTimeseries } from "@/lib/api";
-import { byState, numericStats, pct, totalsOf, UNKNOWN_STATE } from "@/lib/health";
+import { authRequired, isLoggedIn } from "@/lib/auth";
+import { numericStats, pct, totalsOf } from "@/lib/health";
 import type { RegionRow, Stats, TimeseriesPoint } from "@/lib/types";
 
 function Tile({ label, value }: { label: string; value: string }) {
@@ -27,8 +27,11 @@ export default function HealthPage() {
   useEffect(() => {
     let alive = true;
     (async () => {
+      // /api/stats is protected: ask for it only when this browser may call it. This page is public.
+      const required = await authRequired().catch(() => true);
+      const statsP: Promise<Stats> = !required || isLoggedIn() ? getStats() : Promise.resolve({});
       // allSettled: one failing endpoint should not hide the others.
-      const [s, t, r] = await Promise.allSettled([getStats(), getTimeseries(90), getRegions()]);
+      const [s, t, r] = await Promise.allSettled([statsP, getTimeseries(90), getRegions()]);
       if (!alive) return;
       if (s.status === "fulfilled") setStats(s.value);
       if (t.status === "fulfilled") setSeries(t.value);
@@ -44,13 +47,6 @@ export default function HealthPage() {
 
   const regionTotals = totalsOf(regions);
   const extraTiles = numericStats(stats);
-  const mapPoints = useMemo(
-    () =>
-      byState(regions)
-        .filter((s) => s.state !== UNKNOWN_STATE)
-        .map((s) => ({ state: s.state, scanned: s.scanned, compromised: s.compromised })),
-    [regions],
-  );
 
   return (
     <div className="space-y-8">
@@ -84,11 +80,6 @@ export default function HealthPage() {
         <div className="rounded border border-slate-200 bg-white p-4">
           <StackedBars data={series} />
         </div>
-      </section>
-
-      <section className="space-y-2">
-        <h2 className="text-lg font-semibold">Map</h2>
-        <IndiaMapClient points={mapPoints} />
       </section>
 
       <section className="space-y-2">

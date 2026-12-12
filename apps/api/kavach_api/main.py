@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 from agents.core import LLM, Settings, get_settings
 from agents.core.events import Event
 
+from .auth import LOGIN_DETAIL_BLOCKED, MEDIA_TTL_S, SESSION_TTL_S, Auth, AuthMiddleware, ticket_from_uri
 from .check import RATE_WINDOW_S, CheckError, RateLimiter, check_link
 from .orchestrator import (
     create_scan_row,
@@ -86,6 +87,10 @@ class HuntIn(BaseModel):
 
 class CheckIn(BaseModel):
     url: str = Field(min_length=1, max_length=2048)
+
+
+class LoginIn(BaseModel):
+    key: str = Field(max_length=512)
 
 
 def _valid_uuid(value: str) -> str | None:
@@ -189,7 +194,10 @@ def create_app(deps: AppDeps | None = None) -> FastAPI:
             recorder.close_all()
             await store.close()
 
+    auth = Auth(build_settings.kavach_access_key, build_settings.kavach_secret)
     app = FastAPI(title="Kavach API", version="0.1.0", lifespan=lifespan)
+    # Auth is added before CORS so CORS is the outermost layer and its headers also appear on 401s.
+    app.add_middleware(AuthMiddleware, auth=auth)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=origins,
@@ -197,6 +205,40 @@ def create_app(deps: AppDeps | None = None) -> FastAPI:
         allow_methods=["GET", "POST", "OPTIONS"],
         allow_headers=["*"],
     )
+
+    @app.get("/api/auth/status")
+    async def auth_status() -> dict[str, bool]:
+        return {"auth_required": auth.enabled}
+
+    @app.post("/api/auth/login")
+    async def login(body: LoginIn, request: Request) -> dict[str, str]:
+        client = request.client.host if request.client else "unknown"
+        if auth.enabled:
+            if auth.login_limiter.blocked(client):
+                raise HTTPException(status_code=429, detail=LOGIN_DETAIL_BLOCKED,
+                                    headers={"Retry-After": "60"})
+            if not auth.key_matches(body.key):
+                auth.login_limiter.record_failure(client)
+                raise HTTPException(status_code=401, detail="wrong access key")
+        token, expires_at = auth.issue("session", SESSION_TTL_S)
+        media_ticket, media_expires_at = auth.issue("media", MEDIA_TTL_S)
+        return {"token": token, "expires_at": expires_at,
+                "media_ticket": media_ticket, "media_expires_at": media_expires_at}
+
+    @app.get("/api/auth/media-ticket")
+    async def media_ticket() -> dict[str, str]:
+        ticket, expires_at = auth.issue("media", MEDIA_TTL_S)
+        return {"ticket": ticket, "expires_at": expires_at}
+
+    @app.get("/api/auth/verify")
+    async def auth_verify(request: Request, t: str | None = None) -> dict[str, bool]:
+        """For Caddy forward_auth: the ticket comes from `t`, or from the query of X-Forwarded-Uri."""
+        if not auth.enabled:
+            return {"ok": True}
+        ticket = t or ticket_from_uri(request.headers.get("x-forwarded-uri", ""))
+        if not auth.valid_media(ticket):
+            raise HTTPException(status_code=401, detail="login required")
+        return {"ok": True}
 
     @app.post("/api/scans")
     async def start_scan(body: ScanIn) -> dict[str, str]:
@@ -240,6 +282,9 @@ def create_app(deps: AppDeps | None = None) -> FastAPI:
     @app.websocket("/api/ws/scans/{scan_id}")
     async def scan_socket(ws: WebSocket, scan_id: str) -> None:
         await ws.accept()
+        if not auth.ws_allowed(ws.query_params.get("t", "")):
+            await ws.close(code=1008, reason="login required")
+            return
         sid = _valid_uuid(scan_id)
         st = app.state
         if sid is None or (await st.store.get_scan(sid)) is None:

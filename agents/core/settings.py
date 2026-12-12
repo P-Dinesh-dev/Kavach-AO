@@ -82,6 +82,11 @@ class Settings(BaseSettings):
     redis_url: str = "redis://127.0.0.1:6379/0"
     api_cors_origins: str = "http://localhost:3000"
 
+    # Access control for public deployments. Empty access key = no login (local development).
+    # kavach_secret signs session tokens and media tickets; falls back to the access key when empty.
+    kavach_access_key: str = ""
+    kavach_secret: str = ""
+
     @property
     def evidence_dir(self) -> Path:
         p = self.data_dir / "evidence"

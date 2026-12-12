@@ -1,0 +1,65 @@
+# Kavach public edge. Caddy is the only container with published ports (80, 443).
+# KAVACH_DOMAIN comes from /opt/kavach/.env, for example kavach.example.in.
+{$KAVACH_DOMAIN} {
+	# Let's Encrypt works without an email. Uncomment to receive expiry notices.
+	# email {$ACME_EMAIL}
+
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# Order matters: the first matching handle wins.
+
+	# noVNC websocket for desktop N. The API checks the ticket before the stream is opened.
+	# Caddy's forward_auth sends the original URI as X-Forwarded-Uri, which the API reads for `t=`.
+	@vnc1_ws path /vnc/1/websockify*
+	handle @vnc1_ws {
+		forward_auth api:8000 {
+			uri /api/auth/verify
+		}
+		uri strip_prefix /vnc/1
+		reverse_proxy desktop1:6080
+	}
+
+	@vnc2_ws path /vnc/2/websockify*
+	handle @vnc2_ws {
+		forward_auth api:8000 {
+			uri /api/auth/verify
+		}
+		uri strip_prefix /vnc/2
+		reverse_proxy desktop2:6080
+	}
+
+	@vnc3_ws path /vnc/3/websockify*
+	handle @vnc3_ws {
+		forward_auth api:8000 {
+			uri /api/auth/verify
+		}
+		uri strip_prefix /vnc/3
+		reverse_proxy desktop3:6080
+	}
+
+	# noVNC static pages (public, view-only). No X-Frame-Options here: the dashboard embeds these in an iframe.
+	handle_path /vnc/1/* {
+		reverse_proxy desktop1:6080
+	}
+
+	handle_path /vnc/2/* {
+		reverse_proxy desktop2:6080
+	}
+
+	handle_path /vnc/3/* {
+		reverse_proxy desktop3:6080
+	}
+
+	# Everything else is the API. WebSocket upgrades pass through reverse_proxy automatically.
+	handle {
+		header X-Frame-Options "SAMEORIGIN"
+		reverse_proxy api:8000
+	}
+}

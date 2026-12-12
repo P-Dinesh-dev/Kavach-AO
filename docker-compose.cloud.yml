@@ -1,0 +1,92 @@
+# Kavach on the Azure VM (Ubuntu 24.04, 2 vCPU, 8 GB). Deployed by scripts/deploy-cloud.sh into /opt/kavach.
+# Only Caddy publishes ports (80, 443). Everything else lives on the compose network and is reached by
+# service name. The lab is not part of the cloud stack: lab targets stay disabled on public deployments.
+# Runbook: infra/cloud/README.md. Secrets live in /opt/kavach/.env (never in this file).
+name: kavach
+
+x-desktop: &desktop
+  build:
+    context: ./infra/desktop
+  image: kavach-desktop
+  shm_size: 1gb
+  mem_limit: 1400m
+  init: true
+  restart: unless-stopped
+
+services:
+  caddy:
+    image: caddy:2
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"   # HTTP/3
+    environment:
+      KAVACH_DOMAIN: ${KAVACH_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+    volumes:
+      - ./infra/cloud/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+    mem_limit: 256m
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: infra/api/Dockerfile
+    image: kavach-api
+    env_file: .env
+    environment:
+      # Environment overrides .env, so the API inside compose always reaches the desktops by service name.
+      BROWSER_WS_ENDPOINTS: ws://desktop1:3000/,ws://desktop2:3000/,ws://desktop3:3000/
+      # Public noVNC URLs, served through Caddy. view_only=1 and the forward_auth check protect the stream.
+      NOVNC_URLS: "https://${KAVACH_DOMAIN}/vnc/1/vnc.html?autoconnect=1&view_only=1&resize=scale&path=vnc/1/websockify,https://${KAVACH_DOMAIN}/vnc/2/vnc.html?autoconnect=1&view_only=1&resize=scale&path=vnc/2/websockify,https://${KAVACH_DOMAIN}/vnc/3/vnc.html?autoconnect=1&view_only=1&resize=scale&path=vnc/3/websockify"
+      FASTFETCH_URL: http://fastfetch:8090
+      REDIS_URL: redis://redis:6379/0
+      DATA_DIR: /app/data
+      ALLOW_LAB_TARGETS: "false"
+    volumes:
+      - kavach-data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    mem_limit: 1500m
+    depends_on:
+      - desktop1
+      - desktop2
+      - desktop3
+      - redis
+      - fastfetch
+    restart: unless-stopped
+
+  desktop1:
+    <<: *desktop
+
+  desktop2:
+    <<: *desktop
+
+  desktop3:
+    <<: *desktop
+
+  fastfetch:
+    build:
+      context: ./services/fetcher-go
+    image: kavach-fastfetch
+    # main.go reads no token from the environment, so nothing is passed here.
+    mem_limit: 128m
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    mem_limit: 192m
+    restart: unless-stopped
+
+volumes:
+  kavach-data:
+  caddy_data:
+  caddy_config:

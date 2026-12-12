@@ -1,0 +1,39 @@
+#cloud-config
+# Azure VM first boot (custom data). Ubuntu 24.04. Creates Docker, a swapfile and /opt/kavach.
+# Paste into the VM creation step (az vm create --custom-data infra/cloud/cloud-init.yaml) or the portal.
+
+package_update: true
+package_upgrade: false
+
+packages:
+  - ca-certificates
+  - curl
+  - unattended-upgrades
+
+write_files:
+  - path: /etc/apt/apt.conf.d/20auto-upgrades
+    permissions: "0644"
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+
+runcmd:
+  # Docker Engine and the compose plugin from Docker's official apt repository.
+  - install -m 0755 -d /etc/apt/keyrings
+  - curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+  - chmod a+r /etc/apt/keyrings/docker.asc
+  - 'echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable" > /etc/apt/sources.list.d/docker.list'
+  - apt-get update
+  - DEBIAN_FRONTEND=noninteractive apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  - systemctl enable --now docker
+  - usermod -aG docker azureuser
+
+  # Automatic security updates.
+  - systemctl enable --now unattended-upgrades
+
+  # App directory, owned by the admin user that deploy-cloud.sh ssh's in as.
+  - mkdir -p /opt/kavach
+  - chown azureuser:azureuser /opt/kavach
+
+  # 4 GB swapfile as a safety margin for the 8 GB VM (three desktops plus the API).
+  - 'if [ ! -f /swapfile ]; then fallocate -l 4G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile && echo "/swapfile none swap sw 0 0" >> /etc/fstab; fi'

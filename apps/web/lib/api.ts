@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { API } from "./config";
+import { getSessionToken, logout, redirectToLogin, withTicket, withVncTicket } from "./auth";
 import type {
   CheckResult,
   Desktop,
@@ -12,7 +14,7 @@ import type {
   WatchItem,
 } from "./types";
 
-export const API = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8001").replace(/\/$/, "");
+export { API };
 
 export class ApiError extends Error {}
 
@@ -23,12 +25,19 @@ export function errorMessage(err: unknown): string {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers: Record<string, string> = {};
   if (init?.body !== undefined) headers["Content-Type"] = "application/json";
+  const token = getSessionToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
 
   let res: Response;
   try {
     res = await fetch(`${API}${path}`, { cache: "no-store", ...init, headers });
   } catch {
-    throw new ApiError(`API offline (cannot reach ${API})`);
+    throw new ApiError(`API offline (cannot reach ${API || "the API"})`);
+  }
+  // Session rejected (expired or revoked): drop it and send the user to sign in again.
+  if (res.status === 401 && token) {
+    logout();
+    redirectToLogin();
   }
   if (!res.ok) throw new ApiError(`API error ${res.status} on ${path}`);
   return (await res.json()) as T;
@@ -66,8 +75,9 @@ export function getStats(): Promise<Stats> {
   return request("/api/stats");
 }
 
-export function getDesktops(): Promise<Desktop[]> {
-  return request("/api/desktops");
+export async function getDesktops(): Promise<Desktop[]> {
+  const list = await request<Desktop[]>("/api/desktops");
+  return list.map((d) => ({ ...d, novnc_url: withVncTicket(d.novnc_url) }));
 }
 
 // ---- Citizen link check ----------------------------------------------------
@@ -100,15 +110,15 @@ export function evidenceUrl(path: string): string {
   const marker = clean.lastIndexOf("evidence/");
   if (marker >= 0) clean = clean.slice(marker + "evidence/".length);
   clean = clean.replace(/^\/+/, "");
-  return `${API}/api/evidence/${clean.split("/").map(encodeURIComponent).join("/")}`;
+  return withTicket(`${API}/api/evidence/${clean.split("/").map(encodeURIComponent).join("/")}`);
 }
 
 export function reportUrl(id: string, format: "pdf" | "html" | "zip"): string {
-  return `${API}/api/reports/${encodeURIComponent(id)}.${format}`;
+  return withTicket(`${API}/api/reports/${encodeURIComponent(id)}.${format}`);
 }
 
 export function stixUrl(id: string): string {
-  return `${API}/api/stix/${encodeURIComponent(id)}`;
+  return withTicket(`${API}/api/stix/${encodeURIComponent(id)}`);
 }
 
 // ---- Live events over WebSocket -------------------------------------------
@@ -170,9 +180,11 @@ export function useScanEvents(scanId: string): { events: Event[]; status: Connec
 
     const connect = () => {
       if (stopped) return;
-      const wsBase = API.replace(/^http/i, "ws");
+      const wsBase = API
+        ? API.replace(/^http/i, "ws")
+        : `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}`;
       try {
-        ws = new WebSocket(`${wsBase}/api/ws/scans/${encodeURIComponent(scanId)}`);
+        ws = new WebSocket(withTicket(`${wsBase}/api/ws/scans/${encodeURIComponent(scanId)}`));
       } catch {
         patch("closed");
         scheduleReconnect();
