@@ -247,3 +247,24 @@ async def test_result_with_only_honest_betting_news_stays_clean(monkeypatch):
     monkeypatch.setattr("tools.http.fetch", fake_fetch)
     findings, _ = await run(make_agent(ai_batch(**{news: False})), DOMAIN)
     assert [f.kind for f in findings] == ["clean"]
+
+
+
+async def test_hijacked_title_found_by_plain_site_search(monkeypatch):
+    """csemoodle.tint.edu.in, Dec 2026: keyword searches returned nothing; plain site: showed the spam title."""
+    home = "https://klscollege.ac.in/"
+
+    async def plain(query, num=10):
+        assert query == f"site:{DOMAIN}"
+        return [SearchResult(query=query, title="LORD CHAOS OF SLOT GACOR", url=home, snippet="togel", rank=1)]
+
+    monkeypatch.setattr("tools.search.search", plain)
+
+    async def fake_fetch(url, profile="desktop", **kw):
+        return fetch_result(url, "<p>home</p>")
+
+    monkeypatch.setattr("tools.http.fetch", fake_fetch)
+    findings, steps = await run(make_agent(ai_batch(**{home: True})), DOMAIN)
+    indexed = [f for f in findings if f.kind == "indexed_spam"]
+    assert indexed and indexed[0].data["pages"][0]["url"] == home
+    assert any("overall" in s for s in steps)

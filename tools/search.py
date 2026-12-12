@@ -38,8 +38,10 @@ SERPAPI_MONTHLY_CAP = 230  # plan allows 250; keep a margin for manual checks
 _ITEM_EXTRA_KEYS = ("rating", "reviews", "price", "date", "displayed_link", "extensions", "source")
 
 
-def _cache_key(query: str, page: int, num: int) -> str:
-    return hashlib.sha1(f"{query}|{page}|{num}".encode()).hexdigest()
+def _cache_key(query: str, page: int, num: int, tbs: str | None = None) -> str:
+    """Cache key. `tbs` only changes the key when set, so default lookups keep their old keys."""
+    raw = f"{query}|{page}|{num}" + (f"|tbs={tbs}" if tbs else "")
+    return hashlib.sha1(raw.encode()).hexdigest()
 
 
 def _usage_path() -> Path:
@@ -98,14 +100,18 @@ def _serp_item(query: str, item: dict, rank: int) -> SearchResult:
     )
 
 
-async def serp_search(query: str, num: int = 10, *, page: int = 0) -> list[SearchResult]:
-    """Google results via SerpAPI for India (gl=in). [] without a key, on failure, or past the monthly cap."""
+async def serp_search(query: str, num: int = 10, *, page: int = 0, tbs: str | None = None) -> list[SearchResult]:
+    """Google results via SerpAPI for India (gl=in). [] without a key, on failure, or past the monthly cap.
+
+    `page` is a zero-based results page (start = page * num). `tbs` is a Google time filter such as
+    "qdr:m" (last month); it is sent only when set.
+    """
     settings = get_settings()
     if not settings.serpapi_api_key:
         log.info("SerpAPI key not set; skipping Google search")
         return []
     num = min(max(num, 1), 100)
-    path = cache_file("serpapi", _cache_key(query, page, num))
+    path = cache_file("serpapi", _cache_key(query, page, num, tbs))
     cached = cache_read(path, CACHE_MAX_AGE_S)
     if isinstance(cached, list):
         return [SearchResult(**row) for row in cached]
@@ -121,6 +127,8 @@ async def serp_search(query: str, num: int = 10, *, page: int = 0) -> list[Searc
         "start": page * num,
         "api_key": settings.serpapi_api_key,
     }
+    if tbs:
+        params["tbs"] = tbs
     resp, error = await get_retrying(SERPAPI_URL, params=params, timeout=settings.http_timeout_s)
     _log_call("serpapi", resp, error)
     if error or resp is None:
@@ -193,9 +201,15 @@ def _dedupe_key(url: str) -> str:
     return f"{host}{parts.path.rstrip('/')}"
 
 
-async def search(query: str, num: int = 10) -> list[SearchResult]:
-    """Every configured source, merged and de-duplicated by URL (SerpAPI results first)."""
-    serp, brave = await asyncio.gather(serp_search(query, num), brave_search(query, num))
+async def search(query: str, num: int = 10, *, page: int = 0, tbs: str | None = None) -> list[SearchResult]:
+    """Every configured source, merged and de-duplicated by URL (SerpAPI results first).
+
+    `page` and `tbs` apply to SerpAPI only; Brave is called exactly as before.
+    """
+    serp_opts: dict = {"page": page}
+    if tbs:
+        serp_opts["tbs"] = tbs
+    serp, brave = await asyncio.gather(serp_search(query, num, **serp_opts), brave_search(query, num))
     seen: set[str] = set()
     merged: list[SearchResult] = []
     for result in [*serp, *brave]:

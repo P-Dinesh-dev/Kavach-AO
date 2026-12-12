@@ -75,12 +75,13 @@ FAKES: dict[tuple[str, str], object] = {
     ("tools.scoring", "suspicion_score"): fake_suspicion_score,
     ("tools.search", "site_search"): empty_results,
     ("tools.search", "serp_search"): empty_results,
+    ("tools.search", "search"): empty_results,
     ("tools.dns", "resolve"): no_dns_records,
 }
 
 GUARDED: dict[str, tuple[str, ...]] = {
     "tools.http": ("fetch", "fetch_all_profiles"),
-    "tools.search": ("site_search", "serp_search"),
+    "tools.search": ("site_search", "serp_search", "search"),
     "tools.dns": ("resolve",),
     "tools.scoring": ("spam_terms", "is_official", "suspicion_score"),
     "tools.diff": ("visible_text", "outbound_domains"),

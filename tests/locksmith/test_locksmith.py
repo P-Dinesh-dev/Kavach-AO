@@ -24,7 +24,7 @@ class World:
     """Scripted replacements for the passive tools. Records every HTTP fetch."""
 
     def __init__(self, names=(), dns=None, pages=None, home_headers=None, home_timeout=False, fp=None,
-                 home_html=""):
+                 home_html="", block_googlebot=False):
         self.names = list(names)
         self.dns = dns or {}
         self.pages = pages or {}
@@ -32,6 +32,7 @@ class World:
         self.home_timeout = home_timeout
         self.fp = fp or Fingerprint(url=HOME)
         self.home_html = home_html
+        self.block_googlebot = block_googlebot
         self.fetched: list[str] = []
 
     def install(self, monkeypatch):
@@ -55,6 +56,8 @@ class World:
                     error="timeout" if self.home_timeout else None,
                 )
             host = url.removeprefix("https://").rstrip("/")
+            if self.block_googlebot and profile == "googlebot":
+                return FetchResult(url=url, profile=profile, status=403, title="403 Forbidden", html="<h1>403</h1>")
             return FetchResult(url=url, profile=profile, status=200, html=self.pages.get(host, ""))
 
         async def fingerprint(url):
@@ -335,3 +338,27 @@ async def test_honest_betting_news_on_an_inner_page_is_not_spam(tmp_path, monkey
     world.install(monkeypatch)
     findings = await make_agent(tmp_path).run(DOMAIN, null_emitter())
     assert kinds(findings) == ["clean"]
+
+
+async def test_site_that_blocks_fake_googlebots_is_read_as_a_phone_visitor(tmp_path, monkeypatch):
+    """svpec.edu.in, Dec 2026: 403 for a fake Googlebot, planted "Togel Online" for everyone else."""
+    world = World(names=[f"nss.{DOMAIN}"], pages={f"nss.{DOMAIN}": PLANTED}, block_googlebot=True)
+    world.install(monkeypatch)
+    findings = await make_agent(tmp_path).run(DOMAIN, null_emitter())
+    spam = by_kind(findings, "injected_spam")
+    assert [f.url for f in spam] == [f"https://nss.{DOMAIN}/"]
+
+
+async def test_hosts_serving_the_same_hacked_page_are_one_finding(tmp_path, monkeypatch):
+    """atri.edu.in, Dec 2026: www., mail., webmail. and cpanel. all served one hacked homepage."""
+    names = [f"mail.{DOMAIN}", f"www.{DOMAIN}", f"webmail.{DOMAIN}", f"placements.{DOMAIN}"]
+    pages = {n: SPAM_PAGE for n in names[:3]}
+    pages[f"placements.{DOMAIN}"] = SPAM_PAGE.replace("Placement cell", "Placements 2026")
+    World(names=names, pages=pages).install(monkeypatch)
+    findings = await make_agent(tmp_path).run(DOMAIN, null_emitter())
+
+    spam = sorted(by_kind(findings, "injected_spam"), key=lambda f: f.url)
+    assert [f.url for f in spam] == [f"https://placements.{DOMAIN}/", f"https://www.{DOMAIN}/"]
+    www = spam[1]
+    assert sorted(www.data["also_on"]) == [f"mail.{DOMAIN}", f"webmail.{DOMAIN}"]
+    assert "2 more host(s)" in www.summary

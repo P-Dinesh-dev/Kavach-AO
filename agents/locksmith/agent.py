@@ -13,6 +13,7 @@ ordinary paragraphs of a few inner pages while the homepage stays clean (found o
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import re
 from dataclasses import dataclass, field
@@ -66,6 +67,8 @@ class _SubSpam:
     hidden_blocks: int
     links: list[str]  # foreign domains linked from the page (link-farm evidence)
     excerpt: str
+    digest: str = ""  # hash of the visible text, to group hosts serving the same page
+    also: list[str] = field(default_factory=list)  # other subdomains serving the identical page
 
 
 @dataclass
@@ -309,17 +312,20 @@ class LocksmithAgent(BaseAgent):
                 evidence.append(f"{sub.hidden_blocks} hidden block(s): {sub.excerpt}")
             if sub.links:
                 evidence.append("links to: " + ", ".join(sub.links))
+            also = f" (the same page is also served on {len(sub.also)} more host(s))" if sub.also else ""
+            if sub.also:
+                evidence.append("same page on: " + ", ".join(sub.also[:10]))
             findings.append(
                 Finding(
                     agent=self.name,
                     kind="injected_spam",
                     severity=85,
                     summary=f"Subdomain {sub.name} serves injected gambling spam "
-                    f"({', '.join(sub.terms[:4])}) to Google.",
+                    f"({', '.join(sub.terms[:4])}) to Google{also}.",
                     evidence=evidence,
                     url=sub.url,
                     data={"subdomain": sub.name, "terms": sub.terms, "hidden_blocks": sub.hidden_blocks,
-                          "links": sub.links, "source": "subdomain sweep"},
+                          "links": sub.links, "also_on": sub.also, "source": "subdomain sweep"},
                 )
             )
         for page in sig.page_spam:
@@ -405,8 +411,7 @@ class LocksmithAgent(BaseAgent):
             async with sem:
                 try:
                     res = await asyncio.wait_for(
-                        http_tool.fetch(url, profile="googlebot", timeout=CONTENT_SWEEP_TIMEOUT_S),
-                        CONTENT_SWEEP_TIMEOUT_S + 5,
+                        http_tool.fetch_seen(url, timeout=CONTENT_SWEEP_TIMEOUT_S), 2 * CONTENT_SWEEP_TIMEOUT_S + 5
                     )
                 except Exception:  # noqa: BLE001 - an unreachable subdomain is not evidence either way
                     return None
@@ -420,10 +425,29 @@ class LocksmithAgent(BaseAgent):
             if not terms:
                 return None
             excerpt = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", " ".join(blocks))).strip()[:200]
-            return _SubSpam(name, url, terms, len(blocks), diff_tool.outbound_domains(html, url)[:10], excerpt)
+            digest = hashlib.sha256(diff_tool.visible_text(html).encode("utf-8", "ignore")).hexdigest()
+            return _SubSpam(name, url, terms, len(blocks), diff_tool.outbound_domains(html, url)[:10], excerpt,
+                            digest)
 
         results = await asyncio.gather(*(one(n) for n in names))
-        sig.sub_spam = [r for r in results if r is not None]
+        # One finding per distinct page: cPanel hosts (mail., webmail., cpanel. ...) often serve the same
+        # hacked homepage, which is one infection, not eight (atri.edu.in, Dec 2026).
+        groups: dict[str, _SubSpam] = {}
+        for r in results:
+            if r is None:
+                continue
+            first = groups.get(r.digest)
+            if first is None:
+                groups[r.digest] = r
+            else:
+                first.also.append(r.name)
+        for g in groups.values():
+            hosts = [g.name, *g.also]
+            primary = next((n for n in (sig.domain, f"www.{sig.domain}") if n in hosts), g.name)
+            if primary != g.name:
+                g.also = [g.name, *[n for n in g.also if n != primary]]
+                g.name, g.url = primary, f"https://{primary}/"
+        sig.sub_spam = list(groups.values())
         if sig.sub_spam:
             await self.step(emit, f"Found injected spam on {len(sig.sub_spam)} subdomain(s): "
                             + ", ".join(s.name for s in sig.sub_spam[:5]))
@@ -432,8 +456,7 @@ class LocksmithAgent(BaseAgent):
         """Read the inner pages linked from the homepage once as Googlebot and record planted gambling text."""
         try:
             home = await asyncio.wait_for(
-                http_tool.fetch(home_url, profile="googlebot", timeout=CONTENT_SWEEP_TIMEOUT_S),
-                CONTENT_SWEEP_TIMEOUT_S + 5,
+                http_tool.fetch_seen(home_url, timeout=CONTENT_SWEEP_TIMEOUT_S), 2 * CONTENT_SWEEP_TIMEOUT_S + 5
             )
         except Exception:  # noqa: BLE001 - no homepage, nothing to follow
             return
@@ -447,8 +470,7 @@ class LocksmithAgent(BaseAgent):
             async with sem:
                 try:
                     res = await asyncio.wait_for(
-                        http_tool.fetch(url, profile="googlebot", timeout=CONTENT_SWEEP_TIMEOUT_S),
-                        CONTENT_SWEEP_TIMEOUT_S + 5,
+                        http_tool.fetch_seen(url, timeout=CONTENT_SWEEP_TIMEOUT_S), 2 * CONTENT_SWEEP_TIMEOUT_S + 5
                     )
                 except Exception:  # noqa: BLE001 - an unreachable page is not evidence either way
                     return None

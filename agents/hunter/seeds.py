@@ -18,6 +18,14 @@ KEYWORD_GROUPS: tuple[str, ...] = (
     "rummy",
     "casino",
     "aviator",
+    '"situs toto"',
+    '"toto macau"',
+    '"link alternatif"',
+    '"bandar togel"',
+    '"rtp live"',
+    '"slot dana"',
+    "maxwin",
+    '"togel online"',
 )
 
 # Parent domains for certificate-log checks, in addition to domains seen in results.
@@ -39,12 +47,21 @@ KNOWN_CASES: tuple[str, ...] = (
 )
 
 
-def build_seeds() -> list[str]:
-    """Suffix x keyword queries, ordered so the first few cover every keyword and several suffixes."""
+def build_grid() -> list[str]:
+    """Full suffix x keyword query grid. Consecutive entries vary both the suffix and the keyword.
+
+    Every (suffix, keyword) pair appears exactly once. Hunter walks this list with a persistent
+    cursor, so each hunt starts where the previous one stopped.
+    """
     n = len(OFFICIAL_SUFFIXES)
-    seeds: list[str] = []
+    grid: list[str] = []
     for offset in range(n):
         for i, keyword in enumerate(KEYWORD_GROUPS):
             suffix = OFFICIAL_SUFFIXES[(i + offset) % n]
-            seeds.append(f"site:{suffix} {keyword}")
-    return seeds
+            grid.append(f"site:{suffix} {keyword}")
+    return grid
+
+
+def build_seeds() -> list[str]:
+    """Kept for callers that want the whole grid; same list as build_grid()."""
+    return build_grid()

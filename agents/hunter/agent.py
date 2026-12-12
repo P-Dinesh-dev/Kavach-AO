@@ -1,16 +1,21 @@
 """Hunter: finds gambling spam injected into official Indian sites.
 
 Output is leads only (`suspect_url`). Chameleon re-checks each lead live before anything is reported.
-Pipeline: search seeds -> certificate logs -> plain-code scoring -> sitemap sweep (suspicious domains)
--> optional Common Crawl -> AI judge on the top leads -> pivot searches on spam phrases -> judge again.
+Pipeline: search grid (rotating, persistent cursor) -> certificate logs -> plain-code scoring
+-> sitemap sweep (suspicious domains) -> optional Common Crawl -> AI judge on the top leads
+-> pivot searches on gambling brands and spam phrases -> judge again.
+
+State between hunts lives in a small frontier file: where the query grid stopped, which results
+page each query is on, which hosts were already reported, and which brands were already pivoted on.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import re
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -21,7 +26,7 @@ import tools.search as search
 import tools.sitemap as sitemap
 from agents.core import BaseAgent, Emitter, Finding, LLMError, null_emitter
 from agents.hunter import prompts, schemas
-from agents.hunter.seeds import KNOWN_CASES, STATE_PORTALS, build_seeds
+from agents.hunter.seeds import KNOWN_CASES, STATE_PORTALS, build_grid
 
 log = logging.getLogger("kavach.hunter")
 
@@ -32,14 +37,42 @@ SWEEP_THRESHOLD = 40  # a domain with a lead at or above this gets a sitemap swe
 MAX_SWEEP_DOMAINS = 3
 MAX_CRT_SEEN_DOMAINS = 3  # parents taken from search results; state portals are always added
 PIVOT_RESERVE = 2  # search budget kept back for pivots when max_queries allows it
-MAX_PIVOTS = 2
+MAX_PIVOTS = 3
 WEIGHT_FLOOR = 0.2  # a source that found nothing in validation is down-weighted, not dropped
 VALIDATION_TERMS = ["togel", "slot", "satta", "casino", "rummy", "teen patti", "apk", "gacor"]
 WEIGHTS_FILE = "source_weights.json"
+FRONTIER_FILE = "frontier.json"
+MAX_PAGE = 4  # result pages 0..4 for a query, then back to page 0
+PAGE_KNOWN_SHARE = 0.8  # this share of official results already known => go one page deeper
+TBS_RECENT = "qdr:m"  # Google time filter: indexed in the last month
+TBS_EVERY = 3  # every third grid query of a hunt looks only at fresh pages
+BRAND_COOLDOWN = timedelta(days=14)
+MAX_SEEN_HOSTS = 5000  # official hosts any grid query has returned, kept for paging decisions
+BRAND_SITES = "site:ac.in OR site:edu.in OR site:gov.in OR site:nic.in OR site:res.in"
+
+# Spam title terms: a title containing one of these can make its leading token a brand.
+SPAM_TITLE_RE = re.compile(r"togel|toto|slot|gacor|casino|rummy|satta|maxwin|judi|bandar|rtp|apk", re.IGNORECASE)
+# Uppercase tokens containing one of these are candidate gambling brands (BUSTOGEL, SULTANWIN, ...).
+BRAND_MARKERS: tuple[str, ...] = ("TOTO", "TOGEL", "BET", "HOKI", "SLOT", "WIN", "88", "4D", "GACOR", "CUAN", "JP")
+# Ordinary words that carry a marker or are common in spam titles but are not brands.
+GENERIC_CAPS: frozenset[str] = frozenset(
+    {
+        "SLOT", "TOGEL", "TOTO", "GACOR", "LOGIN", "LINK", "SITUS", "RESMI", "DAFTAR", "ONLINE", "MAXWIN",
+        "JACKPOT", "CASINO", "BANDAR", "RTP", "LIVE", "DOCTYPE", "HTML", "HTTPS", "INDIA", "COLLEGE",
+        "UNIVERSITY", "GOVERNMENT", "ALTERNATIF", "TERPERCAYA", "PANDUAN", "WINDOWS", "WINNER", "BETTING",
+    }
+)
+_TOKEN_RE = re.compile(r"[A-Za-z0-9]+")
+_LEAD_RE = re.compile(r"^\s*([A-Za-z0-9]{5,20})\s*[»:|\-$]")
 
 
 def _host(url: str) -> str:
     return (urlsplit(url.strip()).hostname or "").lower()
+
+
+def _bare(host: str) -> str:
+    """Host without a leading 'www.', the form used for known_hosts."""
+    return host.lower().removeprefix("www.")
 
 
 def _norm(url: str) -> str:
@@ -59,6 +92,86 @@ def _parent(host: str) -> str:
 
 def _clean_host(name: str) -> str:
     return name.strip().lower().lstrip("*.").rstrip(".")
+
+
+def extract_brands(text: str) -> list[str]:
+    """Gambling brand names in a page title, in order, without case-insensitive duplicates.
+
+    A brand is an ALL-CAPS token of 5-20 letters/digits that contains a gambling marker
+    (BUSTOGEL, JABARTOTO, ROKOKBET, SULTANWIN, AGUSTOTO). The leading token also counts when it is
+    followed by a separator (» : | - $) and the title contains a spam term (OMACUAN in
+    "OMACUAN » Situs Toto Togel"). Generic words such as SLOT or LINK are never brands.
+    """
+    raw = text or ""
+    found: list[str] = []
+    lead = _LEAD_RE.match(raw)
+    if lead and SPAM_TITLE_RE.search(raw):
+        found.append(lead.group(1))
+    for tok in _TOKEN_RE.findall(raw):
+        if not 5 <= len(tok) <= 20 or tok != tok.upper() or not any(ch.isalpha() for ch in tok):
+            continue
+        if any(marker in tok for marker in BRAND_MARKERS):
+            found.append(tok)
+    out: list[str] = []
+    seen: set[str] = set()
+    for brand in found:
+        key = brand.lower()
+        if key in seen or brand.upper() in GENERIC_CAPS:
+            continue
+        seen.add(key)
+        out.append(brand)
+    return out
+
+
+@dataclass
+class _Frontier:
+    """Persistent hunt state. Missing or corrupt fields fall back to empty defaults."""
+
+    cursor: int = 0  # index into build_grid() where the next hunt starts
+    pages: dict[str, int] = field(default_factory=dict)  # query -> next results page (0..MAX_PAGE)
+    known_hosts: set[str] = field(default_factory=set)  # hosts already reported, no www.
+    seen_hosts: list[str] = field(default_factory=list)  # every official host a grid query returned, oldest first
+    brands_done: dict[str, str] = field(default_factory=dict)  # lowercase brand -> ISO time searched
+
+    @classmethod
+    def load(cls, path: Path) -> _Frontier:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return cls()
+        if not isinstance(data, dict):
+            return cls()
+        cursor = data.get("cursor", 0)
+        pages = data.get("pages", {})
+        hosts = data.get("known_hosts", [])
+        seen = data.get("seen_hosts", [])
+        brands = data.get("brands_done", {})
+        return cls(
+            cursor=cursor if _is_index(cursor) else 0,
+            pages={
+                k: v for k, v in pages.items() if isinstance(k, str) and _is_index(v) and v <= MAX_PAGE
+            } if isinstance(pages, dict) else {},
+            known_hosts={h for h in hosts if isinstance(h, str)} if isinstance(hosts, list) else set(),
+            seen_hosts=[h for h in seen if isinstance(h, str)][-MAX_SEEN_HOSTS:] if isinstance(seen, list) else [],
+            brands_done={
+                k: v for k, v in brands.items() if isinstance(k, str) and isinstance(v, str)
+            } if isinstance(brands, dict) else {},
+        )
+
+    def save(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "cursor": self.cursor,
+            "pages": dict(sorted(self.pages.items())),
+            "known_hosts": sorted(self.known_hosts),
+            "seen_hosts": self.seen_hosts[-MAX_SEEN_HOSTS:],
+            "brands_done": dict(sorted(self.brands_done.items())),
+        }
+        path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+
+def _is_index(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
 @dataclass
@@ -92,6 +205,14 @@ class _Verdict:
     via: str  # "ai" | "rules"
 
 
+@dataclass
+class _Pivot:
+    query: str
+    origin: str  # URL the pivot came from
+    label: str  # brand or phrase, for the progress message
+    brand_key: str | None = None  # set for brand pivots, recorded in brands_done
+
+
 def _rule_verdict(c: _Candidate) -> _Verdict:
     return _Verdict(is_spam=c.score >= SPAM_FALLBACK, confidence=c.score / 100, pivot=None, via="rules")
 
@@ -111,21 +232,50 @@ class HunterAgent(BaseAgent):
         *,
         use_commoncrawl: bool = False,
     ) -> list[Finding]:
-        """Find likely spam pages on official domains. `max_queries` caps search calls (SerpAPI quota)."""
-        queries = list(seeds) if seeds else build_seeds()
+        """Find likely spam pages on official domains. `max_queries` caps search calls (SerpAPI quota).
+
+        With `seeds=None` the query grid is walked from the saved cursor, so each hunt runs new
+        queries. Explicit seeds run as given. The frontier is saved even if the hunt fails midway.
+        """
+        frontier = _Frontier.load(self._frontier_path())
+        try:
+            return await self._hunt(seeds, emit, max_queries, use_commoncrawl, frontier)
+        finally:
+            frontier.save(self._frontier_path())
+
+    async def _hunt(
+        self,
+        seeds: list[str] | None,
+        emit: Emitter,
+        max_queries: int,
+        use_commoncrawl: bool,
+        frontier: _Frontier,
+    ) -> list[Finding]:
         weights = self._load_weights()
         reserve = PIVOT_RESERVE if max_queries >= 4 else 0
         seed_budget = max(0, max_queries - reserve)
         cands: dict[str, _Candidate] = {}
         used = 0
 
-        for q in queries:
-            if used >= seed_budget:
-                break
-            used += 1
-            await self.step(emit, f"Searching Google for {q}", query=q)
-            for r in await search.search(q, num=10):
-                self._add_url(cands, r.url, r.title, r.snippet, q, "search", r.extra)
+        if seeds:  # explicit seeds: as given, no rotation, paging or time filter
+            for q in list(seeds)[:seed_budget]:
+                used += 1
+                await self.step(emit, f"Searching Google for {q}", query=q)
+                for r in await search.search(q, num=10):
+                    self._add_url(cands, r.url, r.title, r.snippet, q, "search", r.extra)
+        else:
+            grid = build_grid()
+            for _ in range(min(seed_budget, len(grid))):
+                q = grid[frontier.cursor % len(grid)]
+                frontier.cursor = (frontier.cursor + 1) % len(grid)
+                used += 1
+                page = frontier.pages.get(q, 0)
+                tbs = TBS_RECENT if used % TBS_EVERY == 0 else None
+                await self.step(emit, f"Searching Google for {q}", query=q)
+                results = await search.search(q, num=10, page=page, tbs=tbs)
+                self._advance_page(frontier, q, page, results)
+                for r in results:
+                    self._add_url(cands, r.url, r.title, r.snippet, q, "search", r.extra)
 
         parents = self._crt_parents(cands)
         if parents:
@@ -158,23 +308,20 @@ class HunterAgent(BaseAgent):
         self._score_all(cands, weights)
         verdicts: dict[str, _Verdict] = await self._judge(self._top(cands.values()), emit)
 
-        # Pivot: search each distinctive spam phrase found by the judge, within the remaining budget.
-        phrases: list[tuple[str, str]] = []
-        seen_phrases: set[str] = set()
-        for c in cands.values():
-            v = verdicts.get(c.key)
-            if v and v.is_spam and v.pivot:
-                phrase = v.pivot.strip()[:80]
-                if len(phrase) >= 6 and phrase.lower() not in seen_phrases:
-                    seen_phrases.add(phrase.lower())
-                    phrases.append((phrase, c.url))
-        for phrase, origin in phrases[: min(MAX_PIVOTS, max(0, max_queries - used))]:
-            q = f'"{phrase}"'
+        # Pivots: brands from spam pages first, then the spam phrases the judge quoted.
+        # Both use whatever search budget is left after the grid.
+        now = datetime.now(UTC)
+        pivots = self._pivot_plan(cands, verdicts, frontier, now)
+        for pivot in pivots[: min(MAX_PIVOTS, max(0, max_queries - used))]:
             used += 1
-            await self.step(emit, f"Pivoting: searching for a spam phrase seen on {_host(origin)}", query=q)
+            if pivot.brand_key:
+                frontier.brands_done[pivot.brand_key] = now.isoformat()
+            await self.step(emit, f"Pivoting: searching for {pivot.label} seen on {_host(pivot.origin)}", query=pivot.query)
             new_keys: list[str] = []
-            for r in await search.search(q, num=10):
-                key = self._add_url(cands, r.url, r.title, r.snippet, q, "pivot", r.extra, pivot_from=origin)
+            for r in await search.search(pivot.query, num=10):
+                key = self._add_url(
+                    cands, r.url, r.title, r.snippet, pivot.query, "pivot", r.extra, pivot_from=pivot.origin
+                )
                 if key:
                     new_keys.append(key)
             if new_keys:
@@ -208,11 +355,20 @@ class HunterAgent(BaseAgent):
                         "domain": c.domain,
                         "pivot_from": c.pivot_from,
                         "judged_by": v.via,
+                        "new_site": _bare(c.domain) not in frontier.known_hosts,  # before this hunt records it
                     },
                 )
             )
-        findings.sort(key=lambda f: -f.severity)
-        await self.step(emit, f"Found {len(findings)} likely spam page(s) from {len(cands)} leads")
+        findings.sort(key=lambda f: (not f.data["new_site"], -f.severity))
+
+        sites = {_bare(f.data["domain"]) for f in findings}
+        new_sites = {_bare(f.data["domain"]) for f in findings if f.data["new_site"]}
+        frontier.known_hosts.update(sites)
+        await self.step(
+            emit,
+            f"Found {len(findings)} likely spam page(s) on {len(sites)} site(s), "
+            f"{len(new_sites)} new, from {len(cands)} leads",
+        )
         return findings
 
     async def validate_sources(
@@ -269,6 +425,9 @@ class HunterAgent(BaseAgent):
     def _weights_path(self) -> Path:
         return self.settings.cache_dir / "hunter" / WEIGHTS_FILE
 
+    def _frontier_path(self) -> Path:
+        return self.settings.cache_dir / "hunter" / FRONTIER_FILE
+
     def _load_weights(self) -> dict[str, float]:
         try:
             data = json.loads(self._weights_path().read_text(encoding="utf-8"))
@@ -276,6 +435,69 @@ class HunterAgent(BaseAgent):
             return {}
         raw = data.get("weights", {}) if isinstance(data, dict) else {}
         return {k: float(v) for k, v in raw.items() if k in SOURCES and isinstance(v, int | float)}
+
+    def _advance_page(self, frontier: _Frontier, query: str, page: int, results: list) -> None:
+        """Decide the next results page for a grid query from what this page returned.
+
+        A host not yet known keeps the page (there is fresh material here). Otherwise, when most
+        official results were already known, or a deeper page came back empty, go one page deeper,
+        wrapping back to page 0 after MAX_PAGE.
+        """
+        hosts = [_bare(_host(r.url)) for r in results if scoring.is_official(r.url)]
+        # Known = reported before, or returned by an earlier grid query (clean sites Google keeps showing
+        # would otherwise pin a query to page 0 forever).
+        known = frontier.known_hosts | set(frontier.seen_hosts)
+        fresh = [h for h in dict.fromkeys(hosts) if h not in known]
+        frontier.seen_hosts.extend(fresh)
+        if fresh:
+            return
+        known_share = (sum(h in known for h in hosts) / len(hosts)) if hosts else 0.0
+        if known_share >= PAGE_KNOWN_SHARE or (not results and page > 0):
+            nxt = page + 1
+            frontier.pages[query] = 0 if nxt > MAX_PAGE else nxt
+
+    def _pivot_plan(
+        self,
+        cands: dict[str, _Candidate],
+        verdicts: dict[str, _Verdict],
+        frontier: _Frontier,
+        now: datetime,
+    ) -> list[_Pivot]:
+        plan: list[_Pivot] = []
+        seen_brands: set[str] = set()
+        for c in list(cands.values()):
+            v = verdicts.get(c.key)
+            if not (v and v.is_spam):
+                continue
+            for brand in extract_brands(c.title):
+                key = brand.lower()
+                if key in seen_brands or self._brand_recent(frontier, key, now):
+                    continue
+                seen_brands.add(key)
+                query = f'"{brand}" ({BRAND_SITES})'
+                plan.append(_Pivot(query=query, origin=c.url, label=f"brand {brand}", brand_key=key))
+        seen_phrases: set[str] = set()
+        for c in cands.values():
+            v = verdicts.get(c.key)
+            if v and v.is_spam and v.pivot:
+                phrase = v.pivot.strip()[:80]
+                if len(phrase) >= 6 and phrase.lower() not in seen_phrases:
+                    seen_phrases.add(phrase.lower())
+                    plan.append(_Pivot(query=f'"{phrase}"', origin=c.url, label="a spam phrase"))
+        return plan
+
+    @staticmethod
+    def _brand_recent(frontier: _Frontier, key: str, now: datetime) -> bool:
+        stamp = frontier.brands_done.get(key)
+        if not stamp:
+            return False
+        try:
+            when = datetime.fromisoformat(stamp)
+        except ValueError:
+            return False
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=UTC)
+        return now - when < BRAND_COOLDOWN
 
     def _crt_parents(self, cands: dict[str, _Candidate]) -> list[str]:
         seen: list[str] = []
@@ -361,4 +583,3 @@ class HunterAgent(BaseAgent):
             else:
                 out[c.key] = _Verdict(bool(it.is_spam), float(it.confidence), it.pivot_phrase, "ai")
         return out
-

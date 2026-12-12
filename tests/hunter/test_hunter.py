@@ -9,7 +9,7 @@ import pytest
 from agents.core import FakeLLM, LLMError, Settings, null_emitter
 from agents.core.base import AgentContext
 from agents.hunter.agent import HunterAgent
-from agents.hunter.seeds import KNOWN_CASES, OFFICIAL_SUFFIXES, build_seeds
+from agents.hunter.seeds import KEYWORD_GROUPS, KNOWN_CASES, OFFICIAL_SUFFIXES, build_seeds
 from tools.models import CertName, SearchResult, SweepResult
 
 SPAM = "https://sujogportal.odisha.gov.in/banpur"
@@ -50,7 +50,7 @@ def no_network(monkeypatch):
     async def no_cc(pattern, limit=200):
         return []
 
-    async def no_search(query, num=10):
+    async def no_search(query, num=10, **kwargs):
         return []
 
     monkeypatch.setattr("tools.crtsh.cert_names", no_certs)
@@ -62,7 +62,7 @@ def no_network(monkeypatch):
 
 def test_seeds_cover_suffixes_and_keywords():
     seeds = build_seeds()
-    assert len(seeds) == len(OFFICIAL_SUFFIXES) * 8
+    assert len(seeds) == len(OFFICIAL_SUFFIXES) * len(KEYWORD_GROUPS)
     assert len(set(seeds)) == len(seeds)
     first_eight = seeds[:8]
     assert {s.split()[0] for s in first_eight} == {f"site:{s}" for s in OFFICIAL_SUFFIXES}
@@ -105,7 +105,7 @@ async def test_ranks_dedupes_and_drops_non_official(tmp_path, monkeypatch):
 async def test_search_quota_is_respected(tmp_path, monkeypatch):
     calls: list[str] = []
 
-    async def counting_search(query, num=10):
+    async def counting_search(query, num=10, **kwargs):
         calls.append(query)
         return [result(SPAM, "Slot gacor", "togel", query=query)]
 

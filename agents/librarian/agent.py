@@ -174,6 +174,16 @@ class LibrarianAgent(BaseAgent):
             for hit in hits:
                 if same_site(_host(hit.url), domain):
                     found.setdefault(hit.url, hit)
+        # A plain site: search as well. Google can hold a hijacked title ("LORD CHAOS OF SLOT GACOR") that
+        # keyword searches never match, because the words are not in the page text it indexed
+        # (csemoodle.tint.edu.in, Dec 2026). Its failure does not count against the keyword groups.
+        await self.step(emit, f"Listing what Google shows for {domain} overall")
+        try:
+            for hit in await search.search(f"site:{domain}", 20):
+                if same_site(_host(hit.url), domain):
+                    found.setdefault(hit.url, hit)
+        except Exception as e:
+            await self.step(emit, f"Plain site search failed ({type(e).__name__})")
         return found, failures
 
     async def _classify(self, ordered: list[SearchResult], scores: dict[str, Score], emit: Emitter) -> dict[str, Flag]:
@@ -230,7 +240,7 @@ class LibrarianAgent(BaseAgent):
         async def get(url: str) -> FetchResult | None:
             async with sem:
                 try:
-                    return await http.fetch(url, "googlebot")
+                    return await http.fetch_seen(url)
                 except Exception:
                     return None
 
@@ -265,7 +275,7 @@ class LibrarianAgent(BaseAgent):
                 return prefetched[url]
             async with sem:
                 try:
-                    return await http.fetch(url, "googlebot")
+                    return await http.fetch_seen(url)
                 except Exception:
                     return None
 

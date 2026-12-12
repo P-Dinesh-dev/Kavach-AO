@@ -361,3 +361,26 @@ async def fetch_all_profiles(url: str) -> dict[Profile, FetchResult]:
     profiles: list[Profile] = ["googlebot", "mobile_google", "desktop"]
     results = await asyncio.gather(*(fetch(url, p) for p in profiles))
     return dict(zip(profiles, results, strict=True))
+
+
+# Pages that refuse a fake Googlebot: a 403/429, or a WAF challenge such as Cloudflare's "Just a moment...".
+_BLOCK_STATUS = frozenset({401, 403, 406, 429, 503})
+_BLOCK_TITLE = re.compile(r"just a moment|attention required|access denied|forbidden|request blocked|not acceptable",
+                          re.IGNORECASE)
+
+
+def crawler_blocked(r: FetchResult) -> bool:
+    """True when the site refused this visitor type instead of serving the page."""
+    if r.status in _BLOCK_STATUS:
+        return True
+    return bool(r.title) and bool(_BLOCK_TITLE.search(r.title)) and len(r.html or "") < 30_000
+
+
+async def fetch_seen(url: str, *, timeout: float | None = None) -> FetchResult:  # noqa: ASYNC109
+    """The page as Google sees it; when the site blocks fake Googlebots (svpec.edu.in, Dec 2026), the page
+    a phone visitor from Google sees instead. Planted text is the same for both. `profile` says which."""
+    r = await fetch(url, "googlebot", timeout=timeout)
+    if not crawler_blocked(r):
+        return r
+    alt = await fetch(url, "mobile_google", timeout=timeout)
+    return alt if alt.ok and not crawler_blocked(alt) else r
