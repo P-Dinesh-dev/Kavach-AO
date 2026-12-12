@@ -38,7 +38,7 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-function UrlRow({ u }: { u: SpamUrl }) {
+function UrlRow({ u, hiding }: { u: SpamUrl; hiding: boolean }) {
   const s = STATUS_STYLE[u.status];
   return (
     <li className="flex flex-col gap-0.5 border-t border-slate-100 py-1.5 first:border-t-0">
@@ -54,8 +54,40 @@ function UrlRow({ u }: { u: SpamUrl }) {
         <Link href={`/scan/${u.scanId}/verdict`} className="underline">
           source scan
         </Link>
+        {hiding && u.status === "indexed_live" && !u.views && (
+          <span> · served to Google; opening it in your browser may show 404</span>
+        )}
       </div>
+      {u.views && (
+        <div className="flex flex-wrap gap-1 pl-1">
+          {u.views.map((v) => (
+            <span
+              key={v}
+              className={`rounded px-1.5 text-[11px] ${
+                /spam page|sent to/.test(v) ? "bg-red-50 text-red-800" : "bg-slate-100 text-slate-600"
+              }`}
+            >
+              {v}
+            </span>
+          ))}
+        </div>
+      )}
     </li>
+  );
+}
+
+// Plain-language explanation for sites that hide their spam from ordinary visitors.
+function HidingNote() {
+  return (
+    <div className="space-y-1 rounded border border-red-200 bg-red-50 p-3 text-sm text-red-900">
+      <p className="font-semibold">Why these links show &ldquo;404 Not Found&rdquo; when you open them</p>
+      <p>
+        The hacker planted fake betting pages under this site&rsquo;s name. The site shows them only to Google, so Google
+        lists them in search results under this trusted name. A person who taps one of those results on a phone is sent
+        to a betting or gambling app. Anyone who opens the link directly, like you or the site&rsquo;s own staff, gets a
+        harmless-looking 404, so the hack stays hidden.
+      </p>
+    </div>
   );
 }
 
@@ -86,6 +118,7 @@ function SiteCard({ site }: { site: SiteEvidence }) {
         <CopyButton text={site.host} />
       </div>
       {site.headline && <p className="text-sm text-slate-700">{site.headline}</p>}
+      {site.hidesFromVisitors && <HidingNote />}
       <p className="text-xs text-slate-500">
         {site.urls.length} URL{site.urls.length === 1 ? "" : "s"}:{" "}
         {(Object.keys(STATUS_STYLE) as UrlStatus[])
@@ -129,7 +162,7 @@ function SiteCard({ site }: { site: SiteEvidence }) {
           <summary className="cursor-pointer text-sm font-medium">Spam URLs ({site.urls.length})</summary>
           <ul className="mt-2">
             {site.urls.map((u) => (
-              <UrlRow key={u.url} u={u} />
+              <UrlRow key={u.url} u={u} hiding={site.hidesFromVisitors} />
             ))}
           </ul>
         </details>

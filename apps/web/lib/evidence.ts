@@ -12,6 +12,9 @@ export interface SpamUrl {
   what: string; // short human description
   scanId: string;
   title: string | null;
+  // What each visitor type was served, from a live three-view check, e.g.
+  // ["Normal visitors: 404", "Googlebot: spam page", "Phones from Google: sent to k777.cool"].
+  views: string[] | null;
 }
 
 export interface SiteEvidence {
@@ -25,6 +28,9 @@ export interface SiteEvidence {
   urls: SpamUrl[];
   screenshots: string[]; // evidence-relative paths
   lab: boolean;
+  // A live check saw the site serve spam to Google or to phones from Google, but not to normal visitors.
+  // Opening its links in an ordinary browser then shows a 404 or the normal site.
+  hidesFromVisitors: boolean;
 }
 
 const RANK: Record<UrlStatus, number> = { confirmed: 3, indexed_live: 2, indexed: 1, suspect: 0 };
@@ -67,6 +73,44 @@ function screenshotsOf(f: Finding): string[] {
   return out;
 }
 
+const HIDING_KINDS = new Set(["cloaking", "redirect_hijack"]);
+
+function hostOrNull(raw: string): string | null {
+  try {
+    return new URL(raw).hostname.replace(/^www\./, "");
+  } catch {
+    return null;
+  }
+}
+
+/** One line per visitor type from a Chameleon finding's stored profiles. Null when there are none. */
+export function viewsOf(f: Finding): string[] | null {
+  const profiles = f.data.profiles;
+  if (!profiles || typeof profiles !== "object") return null;
+  const target = f.kind === "redirect_hijack" ? /redirected from \S+ to (\S+?)\.?$/.exec(f.summary ?? "")?.[1] : undefined;
+  const label: Record<string, string> = {
+    desktop: "Normal visitors",
+    googlebot: "Googlebot",
+    mobile_google: "Phones from Google",
+  };
+  const out: string[] = [];
+  for (const key of ["desktop", "googlebot", "mobile_google"]) {
+    const v = (profiles as Record<string, unknown>)[key];
+    if (!v || typeof v !== "object") continue;
+    const view = v as Record<string, unknown>;
+    const status = typeof view.status === "number" ? view.status : null;
+    const terms = Array.isArray(view.spam_terms) ? view.spam_terms.length : 0;
+    let text: string;
+    if (key === "mobile_google" && target) text = `sent to ${hostOrNull(target) ?? target}`;
+    else if (status === null) text = "no answer";
+    else if (status >= 400) text = `${status} error`;
+    else if (terms > 0) text = "spam page";
+    else text = "normal page";
+    out.push(`${label[key]}: ${text}`);
+  }
+  return out.length ? out : null;
+}
+
 function urlsOf(f: Finding, scanId: string): SpamUrl[] {
   const out: SpamUrl[] = [];
   const url = str(f.url);
@@ -79,10 +123,11 @@ function urlsOf(f: Finding, scanId: string): SpamUrl[] {
       what: `Found in Google search (${str(f.data.query) ?? "hunt"})${reasons.length ? ": " + reasons[0] : ""}`,
       scanId,
       title: null,
+      views: null,
     });
   }
   if (f.agent === "chameleon" && url && KIND_TEXT[f.kind]) {
-    out.push({ url, host: hostOf(url), status: "confirmed", what: KIND_TEXT[f.kind], scanId, title: null });
+    out.push({ url, host: hostOf(url), status: "confirmed", what: KIND_TEXT[f.kind], scanId, title: null, views: viewsOf(f) });
   }
   if (f.agent === "librarian" && Array.isArray(f.data.pages)) {
     for (const p of f.data.pages as unknown[]) {
@@ -98,10 +143,24 @@ function urlsOf(f: Finding, scanId: string): SpamUrl[] {
         what: `${live ? "Indexed by Google and still live" : "Indexed by Google (no longer loads)"}${str(page.reason) ? ": " + str(page.reason) : ""}`,
         scanId,
         title: str(page.title),
+        views: null,
       });
     }
   }
   return out;
+}
+
+/** Per visitor type, prefer the more specific line ("sent to x" over "normal page"). */
+function mergeViews(a: string[] | null, b: string[] | null): string[] | null {
+  if (!a) return b;
+  if (!b) return a;
+  const byKey = new Map<string, string>();
+  for (const line of [...b, ...a]) {
+    const key = line.split(":")[0];
+    const prev = byKey.get(key);
+    if (!prev || line.includes("sent to") || (prev.endsWith("normal page") && !line.endsWith("normal page"))) byKey.set(key, line);
+  }
+  return [...byKey.values()];
 }
 
 /** One entry per host, worst first. Lab hosts are kept but flagged so the page can set them apart. */
@@ -121,6 +180,7 @@ export function buildEvidence(scans: ScanDetail[], watchlist: Set<string>): Site
         urls: [],
         screenshots: [],
         lab: isLabHost(host),
+        hidesFromVisitors: false,
       };
       sites.set(host, s);
     }
@@ -149,17 +209,23 @@ export function buildEvidence(scans: ScanDetail[], watchlist: Set<string>): Site
       if (f.agent === "chameleon") {
         const host = hostOf(str(f.url) ?? scan.target);
         for (const p of screenshotsOf(f)) site(host).screenshots.push(p);
+        if (HIDING_KINDS.has(f.kind)) site(host).hidesFromVisitors = true;
       }
     }
   }
 
   for (const s of sites.values()) {
     if (watchlist.has(s.host)) s.confirmed = true;
-    // Same URL from several scans: keep the strongest status.
+    // Same URL from several scans or findings: keep the strongest status, and merge the per-visitor
+    // views (a redirect finding knows where phones were sent; a cloaking finding of the same URL does not).
     const best = new Map<string, SpamUrl>();
     for (const u of s.urls) {
       const prev = best.get(u.url);
-      if (!prev || RANK[u.status] > RANK[prev.status] || (!prev.title && u.title)) best.set(u.url, u);
+      if (!prev || RANK[u.status] > RANK[prev.status] || (!prev.title && u.title)) {
+        best.set(u.url, { ...u, views: mergeViews(u.views, prev?.views ?? null) });
+      } else {
+        prev.views = mergeViews(prev.views, u.views);
+      }
     }
     s.urls = [...best.values()].sort((a, b) => RANK[b.status] - RANK[a.status] || a.url.localeCompare(b.url));
     s.screenshots = [...new Set(s.screenshots)];
