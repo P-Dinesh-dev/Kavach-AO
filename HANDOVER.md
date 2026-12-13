@@ -212,7 +212,9 @@ Manual run of the Hunter → Chameleon pipeline, 6–8 Dec 2026:
 
 ## 6. Still open (full list, 13 Dec 2026)
 
-Suggested order: **map basemap** (blocks going public) → **search-quota plan** → **Telegram alerts + weekly re-checks** → the rest.
+Suggested order: **Next.js security update** (due 15 Dec) → **map basemap** (blocks going public) → **search-quota plan** (and the free sitemap sweep, #27) → **Telegram alerts + weekly re-checks** → the rest.
+
+Items 26–37 were found on 13 Dec by checking the original plan (`Kavach Software Plan.md`) against the code.
 
 ### Detection
 
@@ -225,6 +227,7 @@ Suggested order: **map basemap** (blocks going public) → **search-quota plan**
 | 5 | Locksmith runs out of time on sites with many subdomains (4 of 19 on pupexamination) | Build | Honest `retry_later` today; could be faster. |
 | 6 | Bigger labelled test set (Phase 3) | Build | 19 sites today; more makes the accuracy claim stronger. |
 | 7 | Keep or drop the small scikit-learn classifier (Phase 4) | **User decides** | Paused under the "no local models" rule. |
+| 27 | **Free sitemap/robots sweep of every official domain** | Build | The plan's proactive source: take `.gov.in` / `.nic.in` / `.ac.in` / `.edu.in` domains from public directories and read their sitemaps for spam paths. Uses **no SerpAPI quota**. Today sweeps run only on domains we already found. |
 
 ### Cost and limits
 
@@ -233,6 +236,7 @@ Suggested order: **map basemap** (blocks going public) → **search-quota plan**
 | 8 | **SerpAPI quota** is the main bottleneck (about 66 of 250 left for December) | **User decides** | Options: Brave key (needs a card, $5 prepaid), a paid SerpAPI plan, or fewer searches per hunt. |
 | 9 | Azure credit balance | Check | $100 student credit; VM bills ~$0.09/hour while on; auto-shutdown 1:00 AM IST. |
 | 10 | Fetch workers in other regions (Phase 4) | User's OK + cost quote | Needs more VMs. |
+| 28 | Paid backup model for the demo | **User decides** | The code supports `paid_model`; none is set. All free models work today (tested 13 Dec: Groq 20b/120b, Gemini 3.5 Flash, both OpenRouter Nemotrons), but a demo on free tiers can hit rate limits. |
 
 ### Platform (Phase 5)
 
@@ -245,14 +249,20 @@ Suggested order: **map basemap** (blocks going public) → **search-quota plan**
 | 15 | The dashboard home page does not refresh while a hunt or scan runs | Build | Users miss running hunts until they reload. |
 | 16 | Chrome extension not published to the Chrome Web Store | User | Built in `extensions/chrome`. |
 | 17 | Sarvam key for Telugu | User, optional | Telugu reports work through the LLM today. |
+| 29 | Victim Simulator is not part of scans | Build | The agent exists but no scan or hunt calls it. |
+| 30 | Campaign graph on the dashboard (React Flow) | Build | Campaign Analyst runs from the command line only; the `campaigns` table exists but nothing on the web shows which sites share one spam network. |
+| 31 | Twin Hunter has no API route or page | Build | Only the CLI and the orchestrator's `run_twins` use it. |
+| 32 | WhatsApp alerts | Build + user | In the plan next to Telegram; not built. |
 
 ### Before going public
 
 | # | Item | Owner | Notes |
 |---|---|---|---|
 | 18 | **⚠️ Replace the map basemap** | Build | The MapLibre demo tiles do not show India's official boundaries; a legal problem for a public Indian site. |
-| 19 | Custom UI design + Motion animations (Phase 2) | User sends the design | — |
+| 19 | Custom UI design + Motion animations (Phase 2) | User sends the design | Motion is not installed. The plan's theatre effects (named agent cursors, typing, screenshot fly-in, the PDF building live) are not built. |
 | 20 | **Phase 6: user accounts** | Build | Today there is one shared access key; real users and organisations need logins. |
+| 26 | **⚠️ Next.js security release due 15 Dec** | Build | The dashboard is on Next.js 16.5.1. Update and redeploy to Vercel once the release is out. |
+| 33 | Site-owner verification (DNS TXT record) | Build | Only the DB columns `verified_owner` / `ownership_token` exist; there is no flow for an owner to prove the site is theirs. |
 
 ### Reporting and impact
 
@@ -260,6 +270,7 @@ Suggested order: **map basemap** (blocks going public) → **search-quota plan**
 |---|---|---|---|
 | 21 | **CERT-In reports** for ~27 confirmed sites | **User decides and sends** | Evidence packs and draft emails are ready (Evidence page → "Evidence pack"). Nothing has been sent. Reporting route: incident@cert-in.org.in. |
 | 22 | Cleanup guides for site owners + re-check after a fix | Build | Proposed, not built. |
+| 34 | No way to mark a site as reported | Build | `reported_to_certin` is always empty (`store.py` writes None). Needs a "Mark as reported" action once the user sends reports. |
 
 ### Housekeeping
 
@@ -268,6 +279,9 @@ Suggested order: **map basemap** (blocks going public) → **search-quota plan**
 | 23 | Finished container `anits-crawl` still on the VM | **Ask before deleting** | Its log is `~/jobs/anits_crawl.log`. |
 | 24 | Avast exception for the project folder | User, optional | Would remove the `scripts/py` workaround. |
 | 25 | Delete the unused GCP project `kavach-ao` (unbilled) | User, optional | — |
+| 35 | mypy in CI never fails the build | Build | It runs with `\|\| true`, so type errors only print. |
+| 36 | CI does not build the API Docker image | Build | Only the desktop and lab images are built; the cloud image is first built at deploy time. |
+| 37 | Smaller plan differences | Note | No shadcn/ui and no Supabase realtime (the dashboard polls the API instead). |
 
 ---
 
