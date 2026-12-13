@@ -1,4 +1,5 @@
-"""Certificate transparency names from crt.sh. Slow and often 502s, so it gets a long timeout and retries."""
+"""Certificate transparency names from crt.sh. Slow and often 502s, so each request gets a short timeout and
+one retry. Callers that need many domains run the lookups concurrently under their own time budget."""
 
 from __future__ import annotations
 
@@ -10,7 +11,8 @@ from tools.models import CertName
 log = logging.getLogger("kavach.tools.crtsh")
 
 CRT_URL = "https://crt.sh/"
-TIMEOUT_S = 60.0
+TIMEOUT_S = 20.0  # per request (was 60 s, which made one hunt's crt.sh step take over 2 minutes)
+RETRIES = 1  # one retry after a timeout, a 502 or a connection error
 CACHE_MAX_AGE_S = 86400
 
 
@@ -58,7 +60,7 @@ async def cert_names_checked(domain: str) -> tuple[list[CertName], str | None]:
         CRT_URL,
         params={"q": f"%.{name}", "output": "json"},
         timeout=TIMEOUT_S,
-        retries=2,
+        retries=RETRIES,
     )
     if error or resp is None:
         log.warning("crt.sh lookup failed for %s: %s", name, error)

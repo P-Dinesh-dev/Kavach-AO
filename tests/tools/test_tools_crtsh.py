@@ -5,6 +5,7 @@ from __future__ import annotations
 import httpx
 import respx
 
+import tools.crtsh as crtsh
 from tools.crtsh import cert_names, parse_rows
 
 CRT = "https://crt.sh/"
@@ -45,22 +46,21 @@ async def test_cert_names_queries_crtsh_and_caches_for_a_day():
     assert [n.name for n in second] == ["dpboss.nic.in", "mail.nic.in"]
 
 
-async def test_cert_names_retries_on_502_then_succeeds():
+async def test_cert_names_retries_once_on_502_then_succeeds():
     rows = [{"name_value": "casino.example.gov.in", "issuer_name": "CA"}]
     with respx.mock(assert_all_mocked=True) as rx:
-        route = rx.get(CRT).mock(
-            side_effect=[httpx.Response(502), httpx.Response(502), httpx.Response(200, json=rows)]
-        )
+        route = rx.get(CRT).mock(side_effect=[httpx.Response(502), httpx.Response(200, json=rows)])
         names = await cert_names("example.gov.in")
-    assert route.call_count == 3
+    assert route.call_count == 2
     assert [n.name for n in names] == ["casino.example.gov.in"]
 
 
-async def test_cert_names_returns_empty_after_repeated_failure_and_does_not_cache():
+async def test_cert_names_gives_up_after_one_retry_and_does_not_cache():
     with respx.mock(assert_all_mocked=True) as rx:
         route = rx.get(CRT).mock(return_value=httpx.Response(502))
         assert await cert_names("example.gov.in") == []
-    assert route.call_count == 3
+    assert route.call_count == 2  # one request, one retry
+    assert crtsh.TIMEOUT_S == 20.0
     with respx.mock(assert_all_mocked=True) as rx:
         rx.get(CRT).mock(return_value=httpx.Response(200, json=[]))
         assert await cert_names("example.gov.in") == []

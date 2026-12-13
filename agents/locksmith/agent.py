@@ -16,6 +16,7 @@ import asyncio
 import hashlib
 import logging
 import re
+import time
 from dataclasses import dataclass, field
 from urllib.parse import urldefrag, urljoin, urlsplit
 
@@ -27,6 +28,7 @@ import tools.http as http_tool
 import tools.scoring as scoring_tool
 from agents.core import BaseAgent, Emitter, Finding, LLMError
 from agents.locksmith import outdated, prompts, schemas, signatures
+from tools.models import FetchResult
 
 log = logging.getLogger("kavach.locksmith")
 
@@ -41,6 +43,15 @@ MAX_PAGE_SWEEP = 80  # inner pages linked from the main homepage, read once as G
 # listed as unchecked (never "clean") instead of failing the whole agent (svpec.edu.in, Dec 2026).
 SUB_SWEEP_BUDGET_S = 60.0
 PAGE_SWEEP_BUDGET_S = 75.0
+# Every page read of one run (certificate names, DNS, subdomain and inner-page sweeps) must finish within this
+# many seconds of the run start. The orchestrator kills the whole agent at 240 s, which would turn every
+# finding into one "retry later", so the sweeps leave room for the homepage checks and the AI ranking.
+READ_BUDGET_S = 150.0
+# Name parts that make a subdomain look like gambling spam. Only used to decide which subdomains are read first.
+_BETTING_WORDS = (
+    "bet", "casino", "slot", "win", "toto", "gacor", "judi", "togel", "satta", "matka", "rummy", "jackpot",
+    "dpboss", "poker", "lotto", "apk",
+)
 _SKIP_PAGE = re.compile(
     r"\.(?:pdf|jpe?g|png|gif|svg|webp|ico|docx?|xlsx?|pptx?|zip|rar|7z|apk|exe|mp[34]|css|js|woff2?)$", re.I
 )
@@ -103,6 +114,26 @@ async def _gather_within(coros: list, budget_s: float) -> tuple[list, int]:
         await asyncio.gather(*pending, return_exceptions=True)
     results = [t.result() for t in tasks if t in done and not t.cancelled() and t.exception() is None]
     return results, len(pending)
+
+
+def _left(deadline: float, own_budget_s: float) -> float:
+    """Seconds a sweep may use: its own budget, capped by what is left of the run's read budget."""
+    return max(0.0, min(own_budget_s, deadline - time.monotonic()))
+
+
+def _has_html(res: FetchResult | None) -> bool:
+    return res is not None and bool(res.html)
+
+
+async def _fetch_desktop(name: str) -> tuple[str, FetchResult]:
+    return name, await http_tool.fetch(f"https://{name}/", profile="desktop")
+
+
+def _suspicion_rank(name: str, third_party: set[str]) -> int:
+    """Lower is read first: betting-like name parts, then hosts that point at a third-party service, then the rest."""
+    if any(word in name for word in _BETTING_WORDS):
+        return 0
+    return 1 if name in third_party else 2
 
 
 def inner_links(html: str, base_url: str, domain: str, limit: int = MAX_PAGE_SWEEP) -> list[str]:
@@ -234,6 +265,7 @@ class LocksmithAgent(BaseAgent):
             raise ValueError(f"not a domain: {target!r}")
         sig = _Signals(domain=domain)
         url = f"https://{domain}/"
+        deadline = time.monotonic() + READ_BUDGET_S
 
         # 1. Certificate logs: gambling-style names under the domain.
         await self.step(emit, f"Reading public certificate logs for {domain}", domain=domain)
@@ -272,23 +304,38 @@ class LocksmithAgent(BaseAgent):
                 elif info.name not in sig.flagged:  # never fetch gambling-named hosts
                     to_fetch.append((info.name, provider, cname))
 
+        # 2b. Content of every live subdomain's homepage, as Googlebot sees it. Read first and kept in `pages`,
+        # so the dangling check below reuses these pages instead of fetching the same hosts again.
+        pages: dict[str, FetchResult] = {}
+        third_party = {name for name, _provider, _cname in to_fetch}
+        ordered = sorted(live_names, key=lambda n: (_suspicion_rank(n, third_party), n))
+        if ordered:
+            await self._sweep_subdomains(ordered[:MAX_CONTENT_SWEEP], sig, emit, pages, deadline)
+
         if to_fetch:
             batch = to_fetch[:MAX_HTTP_CHECKS]
-            await self.step(emit, f"Checking {len(batch)} subdomains that point at third-party hosts")
+            reads = {name: pages.get(f"https://{name}/") for name, _p, _c in batch}
+            missing = [name for name, res in reads.items() if not _has_html(res)]
+            if missing:
+                await self.step(emit, f"Checking {len(missing)} subdomains that point at third-party hosts")
+                fetched, cut = await _gather_within(
+                    [_fetch_desktop(name) for name in missing], _left(deadline, READ_BUDGET_S)
+                )
+                if cut:
+                    sig.unchecked.append(f"{cut} subdomain(s) for the takeover check (time limit)")
+                for name, res in fetched:
+                    reads[name] = res
             for name, provider, cname in batch:
-                res = await http_tool.fetch(f"https://{name}/", profile="desktop")
-                hit = signatures.fingerprint_hit(res.html or "", provider)
+                res = reads.get(name)
+                html = res.html if res is not None and res.html else ""
+                hit = signatures.fingerprint_hit(html, provider)
                 if hit:
                     sig.dangling.append(
                         _Dangling(name, provider.name, "fingerprint", cname, f'page says "{hit}"')
                     )
 
-        # 2b. Content of every live subdomain's homepage, as Googlebot sees it.
-        if live_names:
-            await self._sweep_subdomains(live_names[:MAX_CONTENT_SWEEP], sig, emit)
-
         # 2c. Inner pages linked from the main homepage, as Googlebot sees them.
-        await self._sweep_pages(url, domain, sig, emit)
+        await self._sweep_pages(url, domain, sig, emit, pages, deadline)
 
         # 3. Homepage, headers and software version (passive).
         await self.step(emit, f"Reading the homepage and software version of {domain}")
@@ -416,11 +463,28 @@ class LocksmithAgent(BaseAgent):
             )
             return findings
 
+        if sig.unchecked:  # some checks ran out of time: say so, even though other signals were found
+            findings.append(
+                Finding(
+                    agent=self.name,
+                    kind="retry_later",
+                    severity=0,
+                    summary=f"Some checks for {domain} could not finish ({'; '.join(sig.unchecked)}); "
+                    "retry later (not clean).",
+                    url=url,
+                    data={"unchecked": sig.unchecked},
+                )
+            )
         findings.append(await self._entry_point(sig, emit))
         return findings
 
-    async def _sweep_subdomains(self, names: list[str], sig: _Signals, emit: Emitter) -> None:
-        """Read each live subdomain's homepage once as Googlebot and record injected gambling spam."""
+    async def _sweep_subdomains(
+        self, names: list[str], sig: _Signals, emit: Emitter, pages: dict[str, FetchResult], deadline: float
+    ) -> None:
+        """Read each live subdomain's homepage once as Googlebot and record injected gambling spam.
+
+        Every page read is kept in `pages` (by URL) so later checks in the same run reuse it.
+        """
         await self.step(emit, f"Reading the homepages of {len(names)} live subdomains as Google sees them")
         sem = asyncio.Semaphore(CONTENT_SWEEP_CONCURRENCY)
 
@@ -433,6 +497,7 @@ class LocksmithAgent(BaseAgent):
                     )
                 except Exception:  # noqa: BLE001 - an unreachable subdomain is not evidence either way
                     return None
+            pages[url] = res
             html = res.html or ""
             if not html:
                 return None
@@ -447,7 +512,7 @@ class LocksmithAgent(BaseAgent):
             return _SubSpam(name, url, terms, len(blocks), diff_tool.outbound_domains(html, url)[:10], excerpt,
                             digest)
 
-        results, cut = await _gather_within([one(n) for n in names], SUB_SWEEP_BUDGET_S)
+        results, cut = await _gather_within([one(n) for n in names], _left(deadline, SUB_SWEEP_BUDGET_S))
         if cut:
             sig.unchecked.append(f"{cut} of {len(names)} subdomain homepages (time limit)")
         # One finding per distinct page: cPanel hosts (mail., webmail., cpanel. ...) often serve the same
@@ -472,14 +537,25 @@ class LocksmithAgent(BaseAgent):
             await self.step(emit, f"Found injected spam on {len(sig.sub_spam)} subdomain(s): "
                             + ", ".join(s.name for s in sig.sub_spam[:5]))
 
-    async def _sweep_pages(self, home_url: str, domain: str, sig: _Signals, emit: Emitter) -> None:
+    async def _sweep_pages(
+        self,
+        home_url: str,
+        domain: str,
+        sig: _Signals,
+        emit: Emitter,
+        pages: dict[str, FetchResult],
+        deadline: float,
+    ) -> None:
         """Read the inner pages linked from the homepage once as Googlebot and record planted gambling text."""
-        try:
-            home = await asyncio.wait_for(
-                http_tool.fetch_seen(home_url, timeout=CONTENT_SWEEP_TIMEOUT_S), 2 * CONTENT_SWEEP_TIMEOUT_S + 5
-            )
-        except Exception:  # noqa: BLE001 - no homepage, nothing to follow
-            return
+        home = pages.get(home_url)  # already read by the subdomain sweep when the apex host was live
+        if home is None:
+            try:
+                home = await asyncio.wait_for(
+                    http_tool.fetch_seen(home_url, timeout=CONTENT_SWEEP_TIMEOUT_S), 2 * CONTENT_SWEEP_TIMEOUT_S + 5
+                )
+            except Exception:  # noqa: BLE001 - no homepage, nothing to follow
+                return
+            pages[home_url] = home
         links = inner_links(home.html or "", home.final_url or home_url, domain)
         if not links:
             return
@@ -512,7 +588,7 @@ class LocksmithAgent(BaseAgent):
             return _SubSpam(urlsplit(url).path or "/", url, terms, len(blocks),
                             diff_tool.outbound_domains(html, url)[:10], excerpt)
 
-        results, cut = await _gather_within([one(u) for u in links], PAGE_SWEEP_BUDGET_S)
+        results, cut = await _gather_within([one(u) for u in links], _left(deadline, PAGE_SWEEP_BUDGET_S))
         if cut:
             sig.unchecked.append(f"{cut} of {len(links)} inner pages (time limit)")
         sig.page_spam = [r for r in results if r is not None]

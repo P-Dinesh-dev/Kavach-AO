@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
+import agents.locksmith.agent as lk
 from agents.core import FakeLLM, LLMError, Settings, null_emitter
 from agents.core.base import AgentContext
 from agents.locksmith import outdated, signatures
@@ -396,3 +399,105 @@ async def test_inner_pages_of_a_googlebot_blocking_site_are_read_once_as_a_phone
     findings = await make_agent(tmp_path).run(DOMAIN, null_emitter())
     assert [f.url for f in by_kind(findings, "injected_spam")] == [f"https://{DOMAIN}/nss/"]
     assert [p for u, p in world.profiles if u.endswith("/nss/")] == ["mobile_google"]
+
+
+def _hang_on(monkeypatch, url_suffix: str, seconds: float = 5.0) -> None:
+    """Make the fetch of one URL take `seconds` (the sweep budget cuts it off first)."""
+    real_fetch = lk.http_tool.fetch
+
+    async def fetch(url, profile="desktop", **kw):
+        if url.endswith(url_suffix):
+            await asyncio.sleep(seconds)
+        return await real_fetch(url, profile, **kw)
+
+    monkeypatch.setattr("tools.http.fetch", fetch)
+
+
+async def test_hanging_subdomain_is_retry_later_not_clean(tmp_path, monkeypatch):
+    """A subdomain that never answers inside the sweep budget is unchecked: retry later, never clean."""
+    monkeypatch.setattr(lk, "SUB_SWEEP_BUDGET_S", 0.2)
+    world = World(names=[f"mech.{DOMAIN}"], pages={f"mech.{DOMAIN}": CLEAN_DEPT})
+    world.install(monkeypatch)
+    _hang_on(monkeypatch, f"mech.{DOMAIN}/")
+    findings = await make_agent(tmp_path).run(DOMAIN, null_emitter())
+
+    assert kinds(findings) == ["retry_later"]
+    assert "retry later (not clean)" in findings[0].summary
+    assert "time limit" in findings[0].summary
+
+
+async def test_hanging_subdomain_beside_a_real_finding_is_still_reported_as_retry_later(tmp_path, monkeypatch):
+    monkeypatch.setattr(lk, "SUB_SWEEP_BUDGET_S", 0.2)
+    world = World(
+        names=[f"placements.{DOMAIN}", f"mech.{DOMAIN}"],
+        pages={f"placements.{DOMAIN}": SPAM_PAGE, f"mech.{DOMAIN}": CLEAN_DEPT},
+    )
+    world.install(monkeypatch)
+    _hang_on(monkeypatch, f"mech.{DOMAIN}/")
+    findings = await make_agent(tmp_path).run(DOMAIN, null_emitter())
+
+    assert kinds(findings) == ["injected_spam", "retry_later", "entry_point"]
+    assert "clean" not in kinds(findings)
+    assert "mech" in findings[1].summary or "could not finish" in findings[1].summary
+
+
+async def test_read_budget_already_spent_leaves_the_sweeps_unchecked(tmp_path, monkeypatch):
+    monkeypatch.setattr(lk, "READ_BUDGET_S", 0.0)
+    world = World(names=[f"mech.{DOMAIN}"], pages={f"mech.{DOMAIN}": SPAM_PAGE})
+    world.install(monkeypatch)
+    _hang_on(monkeypatch, f"mech.{DOMAIN}/")
+    findings = await make_agent(tmp_path).run(DOMAIN, null_emitter())
+
+    assert kinds(findings) == ["retry_later"]
+    assert "clean" not in kinds(findings)
+
+
+async def test_nineteen_subdomains_all_read_and_the_same_findings_come_out(tmp_path, monkeypatch):
+    """Concurrent reads must not change what is reported: two planted subdomains, seventeen clean ones."""
+    clean = [f"s{i:02d}.{DOMAIN}" for i in range(17)]
+    spam_a = f"placements.{DOMAIN}"
+    spam_b = f"admissions.{DOMAIN}"
+    names = [*clean, spam_a, spam_b]
+    pages = {spam_a: SPAM_PAGE, spam_b: SPAM_PAGE.replace("Placement cell", "Admissions 2026")}
+    world = World(names=names, pages=pages)
+    world.install(monkeypatch)
+    findings = await make_agent(tmp_path).run(DOMAIN, null_emitter())
+
+    spam = sorted(f.url for f in by_kind(findings, "injected_spam"))
+    assert spam == [f"https://{spam_b}/", f"https://{spam_a}/"]
+    assert not any(k in kinds(findings) for k in ("clean", "retry_later"))
+    assert sum(1 for u, p in world.profiles if p == "googlebot" and u.startswith("https://s")) == 17
+
+
+async def test_betting_like_subdomain_is_read_before_plain_ones(tmp_path, monkeypatch):
+    world = World(names=[f"news.{DOMAIN}", f"mech.{DOMAIN}", f"betaportal.{DOMAIN}"])
+    world.install(monkeypatch)
+    await make_agent(tmp_path).run(DOMAIN, null_emitter())
+
+    sub_reads = [u for u in world.fetched if u.startswith("https://") and DOMAIN in u and u != HOME]
+    assert sub_reads[0] == f"https://betaportal.{DOMAIN}/"
+    assert sub_reads[1:] == [f"https://mech.{DOMAIN}/", f"https://news.{DOMAIN}/"]
+
+
+async def test_apex_homepage_is_read_once_for_both_sweeps(tmp_path, monkeypatch):
+    """The apex host is a live subdomain and the homepage: one Googlebot read, not two."""
+    world = World(names=[DOMAIN, f"mech.{DOMAIN}"], pages={DOMAIN: CLEAN_DEPT})
+    world.install(monkeypatch)
+    await make_agent(tmp_path).run(DOMAIN, null_emitter())
+
+    assert [p for u, p in world.profiles if u == HOME].count("googlebot") == 1
+
+
+async def test_third_party_host_is_fetched_once_for_the_takeover_check_and_the_spam_sweep(tmp_path, monkeypatch):
+    news = f"news.{DOMAIN}"
+    world = World(
+        names=[news],
+        dns={news: DnsInfo(name=news, cname=["gone-app.azurewebsites.net."], a=["192.0.2.7"])},
+        pages={news: "<h1>404 Web Site not found.</h1>"},
+    )
+    world.install(monkeypatch)
+    findings = await make_agent(tmp_path).run(DOMAIN, null_emitter())
+
+    assert world.fetched.count(f"https://{news}/") == 1
+    dang = by_kind(findings, "dangling_subdomain")
+    assert len(dang) == 1 and dang[0].data["method"] == "fingerprint"

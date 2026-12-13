@@ -11,6 +11,7 @@ page each query is on, which hosts were already reported, and which brands were 
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -27,10 +28,13 @@ import tools.sitemap as sitemap
 from agents.core import BaseAgent, Emitter, Finding, LLMError, null_emitter
 from agents.hunter import prompts, schemas
 from agents.hunter.seeds import KNOWN_CASES, STATE_PORTALS, build_grid
+from tools.models import CertName
 
 log = logging.getLogger("kavach.hunter")
 
 SOURCES: tuple[str, ...] = ("search", "crtsh", "sitemap", "commoncrawl")
+CRT_CONCURRENCY = 4  # certificate-log lookups running at once
+CRT_STEP_BUDGET_S = 45.0  # the whole crt.sh step of a hunt; parents still pending after this are skipped
 JUDGE_TOP_N = 15  # only the highest-scoring leads reach the AI judge
 SPAM_FALLBACK = 60  # rules-only mode: a score at or above this counts as spam
 SWEEP_THRESHOLD = 40  # a domain with a lead at or above this gets a sitemap sweep
@@ -213,6 +217,40 @@ class _Pivot:
     brand_key: str | None = None  # set for brand pivots, recorded in brands_done
 
 
+async def _cert_lookups(
+    parents: list[str], budget_s: float | None
+) -> list[tuple[str, list[CertName] | None]]:
+    """crt.sh names for each parent, CRT_CONCURRENCY lookups at a time.
+
+    The result keeps the order of `parents`, whatever order the answers arrive in. A parent that is
+    still pending when `budget_s` runs out (None means no limit) is cancelled and maps to None, so the
+    caller can tell "skipped" apart from "no names". A lookup that raises is treated as skipped too.
+    """
+    sem = asyncio.Semaphore(CRT_CONCURRENCY)
+
+    async def one(parent: str) -> list[CertName]:
+        async with sem:
+            return await crtsh.cert_names(parent)
+
+    tasks = [asyncio.ensure_future(one(p)) for p in parents]
+    if tasks:
+        await asyncio.wait(tasks, timeout=budget_s)
+    out: list[tuple[str, list[CertName] | None]] = []
+    for parent, task in zip(parents, tasks, strict=True):
+        if not task.done():
+            task.cancel()
+            out.append((parent, None))
+        elif task.cancelled():
+            out.append((parent, None))
+        elif task.exception() is not None:
+            log.warning("crt.sh lookup for %s failed: %s", parent, task.exception())
+            out.append((parent, None))
+        else:
+            out.append((parent, task.result()))
+    await asyncio.gather(*tasks, return_exceptions=True)  # let the cancelled ones finish unwinding
+    return out
+
+
 def _rule_verdict(c: _Candidate) -> _Verdict:
     return _Verdict(is_spam=c.score >= SPAM_FALLBACK, confidence=c.score / 100, pivot=None, via="rules")
 
@@ -280,14 +318,20 @@ class HunterAgent(BaseAgent):
         parents = self._crt_parents(cands)
         if parents:
             await self.step(emit, f"Checking certificate logs for {len(parents)} official domains", domains=parents)
-        for parent in parents:
-            for cert in await crtsh.cert_names(parent):
+        looked = await _cert_lookups(parents, CRT_STEP_BUDGET_S)
+        for parent, names in looked:  # parent order, so the leads come out the same every run
+            for cert in names or []:
                 host = _clean_host(cert.name)
                 if not host or not scoring.is_official(host):
                     continue
                 url = f"https://{host}/"
                 if scoring.url_score(url).terms:  # gambling-style label in the name
                     self._add_url(cands, url, host, "", f"crt.sh {parent}", "crtsh")
+        skipped = sum(1 for _, names in looked if names is None)
+        if skipped:
+            await self.step(
+                emit, f"crt.sh: {skipped} of {len(parents)} domains did not answer in time; skipped"
+            )
 
         self._score_all(cands, weights)
         sweep_domains: list[str] = []
@@ -384,6 +428,10 @@ class HunterAgent(BaseAgent):
         urls = list(known_urls) if known_urls is not None else list(KNOWN_CASES)
         hits = dict.fromkeys(SOURCES, 0)
         n = 0
+        # crt.sh lookups for every distinct parent up front, a few at a time (no budget: a validation run
+        # should measure the source, not cut it short). A failed lookup counts as a miss, as before.
+        parents = list(dict.fromkeys(_parent(h) for h in (_host(u) for u in urls) if h))
+        crt_by_parent = dict(await _cert_lookups(parents, None)) if parents else {}
         for url in urls:
             host = _host(url)
             if not host:
@@ -395,7 +443,7 @@ class HunterAgent(BaseAgent):
             found = await search.site_search(host, VALIDATION_TERMS, num=20)
             hits["search"] += any(_norm(r.url) == target for r in found)
 
-            names = await crtsh.cert_names(_parent(host))
+            names = crt_by_parent.get(_parent(host)) or []
             hits["crtsh"] += any(_clean_host(c.name) == host for c in names)
 
             sw = await sitemap.sweep(host, max_urls=500)
