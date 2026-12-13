@@ -1,7 +1,7 @@
 # Kavach — Setup Handover
 
 **Setup session:** 6–9 December 2026 · **Build sessions:** 9–13 December 2026
-**Status (13 Dec 2026):** Live in the cloud. Phases 1–2 done; Phases 3–5 mostly done; Phase 6 not started. **§6 is the full list of what is left.**
+**Status (13 Dec 2026, evening):** Live in the cloud. Phases 1–2 done; Phases 3–5 mostly done (13 Dec build round below); Phase 6 not started. **§6 is the full list of what is left.**
 **Plan document:** `C:\Users\Master Dragoo\Downloads\Kavach Software Plan.md` (Dec 5, 2026)
 
 > This file contains no secrets. All keys and passwords live only in `.env` / `.env.cloud`, which are git-ignored and never committed.
@@ -22,6 +22,20 @@
 The friend's laptop (`mokshith-pc`) is **no longer needed**; everything runs on Azure.
 
 **Running work on the VM:** one-off scripts go into `~/jobs/`, are copied into `kavach-api-1` with `docker cp`, and run with `docker exec -w /app`. Mint an API token inside the container with `Auth(settings.kavach_access_key, settings.kavach_secret).issue("session", seconds)`; never type the access key anywhere. Long jobs run in their own container (`docker run -d --network kavach_default --env-file /opt/kavach/.env ... kavach-api`) so a deploy does not kill them.
+
+### 13 Dec build round (deployed to Azure and Vercel)
+
+- **681 offline tests pass**; ruff clean; **mypy now blocks CI (0 errors)**; CI also builds the API image.
+- **Free sitemap sweep** (`agents/sweeper`, "Sweep sitemaps (free)" button on the home page, `POST /api/sweeps`): reads official sites' robots.txt and sitemaps for gambling-looking page paths, using **no SerpAPI quota**. It never opens the gambling pages it finds. Sites are picked from the Hunter frontier, then the domains table, then Common Crawl host lists, with a rotating cursor and a 7-day skip (`cache/sweeper/state.json`). Suspects go through the same Chameleon confirm and follow-up full scans as hunts.
+- **Campaigns page** (`/campaigns`, `GET /api/campaigns`): links hacked sites that send visitors to the same spam hosts. On real data it found one network of 7 official sites (incl. www.telangana.gov.in, pupexamination, kohinoor, uniteduniversity) all redirecting through `*.inonline.games` to `rs9-in.rs9uniors.com`. Computed from findings on request; no AI calls.
+- **Lookalikes page** (`/twins`, `POST /api/twins`): start Twin Hunter for a domain and list look-alike domains.
+- **Watchlist actions:** mark as reported to CERT-In (sets `reported_to_certin`), re-check now (full scan), site-owner DNS TXT verification (`_kavach-verify.<domain>`), and rows now show the latest full scan's level, risk and headline. A **green re-check clears a site** ("Clean on re-check <date>").
+- **Public cleanup guide** (`/guide`) for site owners' IT staff.
+- **Map:** the MapLibre demo tiles are gone; the map draws India's official outline (Survey of India boundary via DataMeet `india-composite`, CC0, simplified to 75 KB in `apps/web/public/india-boundary.geojson`) and fits the whole country, including Ladakh and Jammu & Kashmir.
+- **Home page auto-refreshes** every 5 s while a hunt or scan runs.
+- **Victim Simulator runs in full scans** when a live desktop is up (skipped with a note otherwise).
+- **Hunts check 6 suspects live** instead of 3 (`KAVACH_HUNT_CONFIRM_LIMIT`; costs AI calls and browser time, not searches).
+- **Speed:** crt.sh lookups run 4 at a time under a 45 s budget (was ~2 min 16 s); Locksmith reads each page once and puts betting-named subdomains first. The 2 s gap between requests to the same site is kept on purpose (politeness).
 
 ### Since 10 Dec (12–13 Dec)
 
@@ -212,7 +226,7 @@ Manual run of the Hunter → Chameleon pipeline, 6–8 Dec 2026:
 
 ## 6. Still open (full list, 13 Dec 2026)
 
-Suggested order: **Next.js security update** (due 15 Dec) → **map basemap** (blocks going public) → **search-quota plan** (and the free sitemap sweep, #27) → **Telegram alerts + weekly re-checks** → the rest.
+Suggested order: **Next.js security update** (scheduled for 16 Dec) → **search-quota plan** (use the free sitemap sweep first) → **Telegram alerts + weekly re-checks** → **Phase 6 user accounts** → the rest. Struck-through rows are done and kept for the record.
 
 Items 26–37 were found on 13 Dec by checking the original plan (`Kavach Software Plan.md`) against the code.
 
@@ -221,13 +235,13 @@ Items 26–37 were found on 13 Dec by checking the original plan (`Kavach Softwa
 | # | Item | Owner | Notes |
 |---|---|---|---|
 | 1 | **15 new suspects from the 13 Dec hunt not checked live** | Needs quota | Including `cpc.parivesh.nic.in`, betting-named subdomains of `live.icds.gov.in` and `gam.mahaonline.gov.in`, `library.daic.gov.in`, `dsttec.uohyd.ac.in`, `previous.csvtu.ac.in`. They show on Evidence as "SUSPECT · not scanned yet". The user chose to save quota. |
-| 2 | Only the top 3 suspects of a hunt get a live check | Build | The rest wait for a manual scan. |
+| 2 | ~~Only the top 3 suspects of a hunt get a live check~~ | Done 13 Dec | Now 6 (`KAVACH_HUNT_CONFIRM_LIMIT`); the rest still wait for a manual scan. |
 | 3 | Sites that block fake Googlebots (e.g. `hazidesaratcollege.ac.in`) hide Google-only spam from us | Known limit | We rely on Google's own snippets and titles for these. |
-| 4 | The certificate-log step (crt.sh) is slow: one domain at a time, ~2 min on 13 Dec | Build | Run the lookups in parallel with an overall time limit. |
-| 5 | Locksmith runs out of time on sites with many subdomains (4 of 19 on pupexamination) | Build | Honest `retry_later` today; could be faster. |
+| 4 | ~~The certificate-log step (crt.sh) is slow~~ | Done 13 Dec | 4 at a time, 45 s budget for the whole step. |
+| 5 | Locksmith runs out of time on sites with many subdomains (4 of 19 on pupexamination) | Improved 13 Dec | Repeat reads removed, betting-named subdomains first. Main limit left: the deliberate 2 s gap between requests to one site. |
 | 6 | Bigger labelled test set (Phase 3) | Build | 19 sites today; more makes the accuracy claim stronger. |
 | 7 | Keep or drop the small scikit-learn classifier (Phase 4) | **User decides** | Paused under the "no local models" rule. |
-| 27 | **Free sitemap/robots sweep of every official domain** | Build | The plan's proactive source: take `.gov.in` / `.nic.in` / `.ac.in` / `.edu.in` domains from public directories and read their sitemaps for spam paths. Uses **no SerpAPI quota**. Today sweeps run only on domains we already found. |
+| 27 | ~~Free sitemap/robots sweep~~ | Done 13 Dec | The plan's proactive source: take `.gov.in` / `.nic.in` / `.ac.in` / `.edu.in` domains from public directories and read their sitemaps for spam paths. Uses **no SerpAPI quota**. Today sweeps run only on domains we already found. |
 
 ### Cost and limits
 
@@ -246,31 +260,31 @@ Items 26–37 were found on 13 Dec by checking the original plan (`Kavach Softwa
 | 12 | Telegram alerts + link-check bot | User | Needs `TELEGRAM_BOT_TOKEN`. |
 | 13 | Safe Browsing for the citizen link check | User | Needs `GOOGLE_SAFE_BROWSING_API_KEY`. |
 | 14 | Temporal (durable jobs) | Build | Not started; an asyncio scheduler is used for now. |
-| 15 | The dashboard home page does not refresh while a hunt or scan runs | Build | Users miss running hunts until they reload. |
+| 15 | ~~Home page does not refresh while a hunt runs~~ | Done 13 Dec | Re-reads every 5 s while anything runs. |
 | 16 | Chrome extension not published to the Chrome Web Store | User | Built in `extensions/chrome`. |
 | 17 | Sarvam key for Telugu | User, optional | Telugu reports work through the LLM today. |
-| 29 | Victim Simulator is not part of scans | Build | The agent exists but no scan or hunt calls it. |
-| 30 | Campaign graph on the dashboard (React Flow) | Build | Campaign Analyst runs from the command line only; the `campaigns` table exists but nothing on the web shows which sites share one spam network. |
-| 31 | Twin Hunter has no API route or page | Build | Only the CLI and the orchestrator's `run_twins` use it. |
+| 29 | ~~Victim Simulator is not part of scans~~ | Done 13 Dec | Runs in full scans when a live desktop is up. |
+| 30 | ~~Campaign graph on the dashboard~~ | Done 13 Dec | Campaign Analyst runs from the command line only; the `campaigns` table exists but nothing on the web shows which sites share one spam network. |
+| 31 | ~~Twin Hunter has no API route or page~~ | Done 13 Dec | `/twins` page and `POST /api/twins`. |
 | 32 | WhatsApp alerts | Build + user | In the plan next to Telegram; not built. |
 
 ### Before going public
 
 | # | Item | Owner | Notes |
 |---|---|---|---|
-| 18 | **⚠️ Replace the map basemap** | Build | The MapLibre demo tiles do not show India's official boundaries; a legal problem for a public Indian site. |
+| 18 | ~~Replace the map basemap~~ | Done 13 Dec | Official outline (Survey of India via DataMeet, CC0), no external tiles. |
 | 19 | Custom UI design + Motion animations (Phase 2) | User sends the design | Motion is not installed. The plan's theatre effects (named agent cursors, typing, screenshot fly-in, the PDF building live) are not built. |
 | 20 | **Phase 6: user accounts** | Build | Today there is one shared access key; real users and organisations need logins. |
-| 26 | **⚠️ Next.js security release due 15 Dec** | Build | The dashboard is on Next.js 16.5.1. Update and redeploy to Vercel once the release is out. |
-| 33 | Site-owner verification (DNS TXT record) | Build | Only the DB columns `verified_owner` / `ownership_token` exist; there is no flow for an owner to prove the site is theirs. |
+| 26 | **⚠️ Next.js security release due 15 Dec** | Scheduled | A one-time scheduled task (`kavach-nextjs-security-update`) runs 16 Dec 9:00 AM IST: update, build, deploy, commit, push. Needs the Claude app open and the PC on. |
+| 33 | ~~Site-owner verification (DNS TXT record)~~ | Done 13 Dec | Watchlist → "Owner verification". What a verified owner can do beyond the badge is Phase 6. |
 
 ### Reporting and impact
 
 | # | Item | Owner | Notes |
 |---|---|---|---|
 | 21 | **CERT-In reports** for ~27 confirmed sites | **User decides and sends** | Evidence packs and draft emails are ready (Evidence page → "Evidence pack"). Nothing has been sent. Reporting route: incident@cert-in.org.in. |
-| 22 | Cleanup guides for site owners + re-check after a fix | Build | Proposed, not built. |
-| 34 | No way to mark a site as reported | Build | `reported_to_certin` is always empty (`store.py` writes None). Needs a "Mark as reported" action once the user sends reports. |
+| 22 | ~~Cleanup guides + re-check after a fix~~ | Done 13 Dec | `/guide`; "Re-check now" on the watchlist; a green re-check clears the site. |
+| 34 | ~~No way to mark a site as reported~~ | Done 13 Dec | `reported_to_certin` is always empty (`store.py` writes None). Needs a "Mark as reported" action once the user sends reports. |
 
 ### Housekeeping
 
@@ -279,8 +293,8 @@ Items 26–37 were found on 13 Dec by checking the original plan (`Kavach Softwa
 | 23 | Finished container `anits-crawl` still on the VM | **Ask before deleting** | Its log is `~/jobs/anits_crawl.log`. |
 | 24 | Avast exception for the project folder | User, optional | Would remove the `scripts/py` workaround. |
 | 25 | Delete the unused GCP project `kavach-ao` (unbilled) | User, optional | — |
-| 35 | mypy in CI never fails the build | Build | It runs with `\|\| true`, so type errors only print. |
-| 36 | CI does not build the API Docker image | Build | Only the desktop and lab images are built; the cloud image is first built at deploy time. |
+| 35 | ~~mypy in CI never fails the build~~ | Done 13 Dec | 0 errors; now blocking. |
+| 36 | ~~CI does not build the API Docker image~~ | Done 13 Dec | Only the desktop and lab images are built; the cloud image is first built at deploy time. |
 | 37 | Smaller plan differences | Note | No shadcn/ui and no Supabase realtime (the dashboard polls the API instead). |
 
 ---
