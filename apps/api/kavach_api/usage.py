@@ -201,7 +201,7 @@ async def usage_report(settings: Settings, *, store: Any = None, catalog: dict[s
     now = datetime.now(UTC)
     history = ledger.summary(days=31, data_dir=settings.data_dir)["providers"]
 
-    prepared: list[tuple[dict[str, Any], str, bool, Awaitable[dict[str, Any] | None] | None]] = []
+    prepared: list[tuple[dict[str, Any], str | None, bool, Awaitable[dict[str, Any] | None] | None]] = []
     for svc in cat["services"]:
         env_names: list[str] = svc.get("env_vars", [])
         values = [_env_value(settings, name) for name in env_names]

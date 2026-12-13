@@ -12,10 +12,11 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 from urllib.parse import unquote, urlparse
 
 from agents.core import BaseAgent, Emitter, Finding
+from tools.models import Profile
 
 from .prompts import CHAMELEON_SYSTEM, verdict_user_prompt
 from .schemas import CloakingVerdict
@@ -334,7 +335,7 @@ class ChameleonAgent(BaseAgent):
 
         await self.step(emit, f"Fetching {url} as Googlebot, Mobile-Google and Desktop visitors in parallel")
         fetched, soft = await asyncio.gather(http.fetch_all_profiles(url), self._soft404(host, emit))
-        results = {p: fetched.get(p) for p in PROFILE_ORDER}
+        results = {p: fetched.get(cast(Profile, p)) for p in PROFILE_ORDER}
 
         if all(_http_failed(r) for r in results.values()):
             return [self._unreachable(url, host, results)]
@@ -391,14 +392,14 @@ class ChameleonAgent(BaseAgent):
                 live = await browser.available()
             except Exception:
                 live = False
-        if not live:
+        if not live or browser is None:
             await self.step(emit, "Live desktop offline: using plain HTTP only")
             return
         for profile in PROFILE_ORDER:
             label = LABELS[profile]
             await self.step(emit, f"Opening the page as {label} in a live desktop")
             try:
-                async with browser.session("chameleon", emit, profile) as session:
+                async with browser.session("chameleon", emit, cast(Profile, profile)) as session:
                     hops = await session.goto(url)
                     views[profile].browser_hops = [h.url for h in hops]
                     await session.scroll(240)
@@ -536,7 +537,7 @@ class ChameleonAgent(BaseAgent):
     def _evidence(
         self, views: dict[str, View], host: str, decision: Decision, is_official: Callable[[str], bool]
     ) -> list[str]:
-        evidence: list[str] = [views[p].screenshot for p in PROFILE_ORDER if views[p].screenshot]
+        evidence: list[str] = [s for p in PROFILE_ORDER if (s := views[p].screenshot)]
         for p in PROFILE_ORDER:
             chain = views[p].full_chain
             if len(chain) > 1:

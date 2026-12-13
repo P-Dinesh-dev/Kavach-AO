@@ -289,7 +289,7 @@ async def _resolves_private(url: str) -> bool:
         infos = await asyncio.get_running_loop().getaddrinfo(host, None, type=socket.SOCK_STREAM)
     except OSError:
         return False
-    return any(bad(info[4][0]) for info in infos)
+    return any(bad(str(info[4][0])) for info in infos)
 
 
 async def fetch(

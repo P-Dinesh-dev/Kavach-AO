@@ -38,8 +38,8 @@ jobs:
       - name: Lint
         run: uv run ruff check .
 
-      - name: Type check (non-blocking)
-        run: uv run mypy agents tools apps || true
+      - name: Type check
+        run: uv run mypy agents tools apps
 
       - name: Tests
         run: uv run pytest -q
@@ -78,6 +78,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Build API image (the image the cloud runs)
+        run: docker build -f infra/api/Dockerfile -t kavach-api:ci .
 
       - name: Build desktop image
         run: |

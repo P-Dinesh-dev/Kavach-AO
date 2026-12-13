@@ -97,10 +97,11 @@ class LLM:
         self._configured = True
 
     def _trace_start(self, name: str, model: str, messages: list[dict], tier: str):
-        if not getattr(self, "_lf", None):
+        lf = getattr(self, "_lf", None)
+        if not lf:
             return None
         try:
-            return self._lf.start_observation(
+            return lf.start_observation(
                 name=name, as_type="generation", model=model, input=messages, metadata={"tier": tier}
             )
         except Exception:
@@ -126,9 +127,10 @@ class LLM:
             pass
 
     def flush(self) -> None:
-        if getattr(self, "_lf", None):
+        lf = getattr(self, "_lf", None)
+        if lf:
             try:
-                self._lf.flush()
+                lf.flush()
             except Exception:
                 pass
 

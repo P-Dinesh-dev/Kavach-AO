@@ -12,14 +12,14 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
 import httpx
 from pydantic import ValidationError
 
 from agents.chameleon.agent import host_of, normalize_target, strip_echoed_path
 from agents.core import BaseAgent, Emitter, Finding
-from tools.models import FetchResult
+from tools.models import FetchResult, Profile
 
 PROFILES_CHECKED = ("mobile_google", "googlebot")
 LOCAL = "local"
@@ -146,7 +146,7 @@ class MultiRegionAgent(BaseAgent):
 
         async def local(profile: str) -> tuple[FetchResult | None, str]:
             try:
-                return await http.fetch(url, profile), ""
+                return await http.fetch(url, cast(Profile, profile)), ""
             except Exception as e:  # noqa: BLE001
                 return None, f"local fetch error ({type(e).__name__})"
 
@@ -196,7 +196,7 @@ class MultiRegionAgent(BaseAgent):
         evidence = [
             f"{v.region} / {v.profile}: "
             + (f"unreachable ({v.failure})" if not v.answered else
-               f"HTTP {v.result.status}, final host {v.final_host}, spam {v.spam_terms or 'none'}, "
+               f"HTTP {v.result.status if v.result else '?'}, final host {v.final_host}, spam {v.spam_terms or 'none'}, "
                f"off-site {'yes' if v.off_site else 'no'}, similarity {v.similarity}")
             for v in views
         ]

@@ -118,7 +118,7 @@ def hidden_spam_blocks(html: str, base_url: str | None = None) -> list[str]:
                 nested = True
                 break
             parent = parent.parent
-        block = node.html[:MAX_BLOCK_CHARS]
+        block = (node.html or "")[:MAX_BLOCK_CHARS]
         if not nested and block not in seen_html:
             seen_html.add(block)
             blocks.append(block)

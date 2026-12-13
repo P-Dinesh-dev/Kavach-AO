@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from datetime import UTC, date, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 from .geo import guess_sector, guess_state
 
@@ -86,5 +86,5 @@ def regions(
         for (state, sector), g in pooled.items()
         if g["scanned"] >= MIN_GROUP
     ]
-    out.sort(key=lambda r: (-r["scanned"], r["state"], r["sector"]))
+    out.sort(key=lambda r: (-cast(int, r["scanned"]), str(r["state"]), str(r["sector"])))
     return out
