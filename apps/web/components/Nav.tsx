@@ -11,7 +11,10 @@ const LINKS = [
   { href: "/evidence", label: "Evidence", protected: true },
   { href: "/usage", label: "Usage", protected: true },
   { href: "/watchlist", label: "Watchlist", protected: true },
+  { href: "/campaigns", label: "Campaigns", protected: true },
+  { href: "/twins", label: "Lookalikes", protected: true },
   { href: "/check", label: "Check a link", protected: false },
+  { href: "/guide", label: "Cleanup guide", protected: false },
   { href: "/health", label: "India health", protected: false },
 ];
 

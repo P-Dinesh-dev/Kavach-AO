@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
 from agents.core import AgentContext
@@ -106,6 +108,7 @@ async def test_red_verdict_upserts_watchlist_and_alerts_only_once(store, ctx, fa
 
 
 async def test_hunt_confirms_top_three_official_suspects_one_at_a_time(store, ctx, fakes) -> None:
+    ctx = dataclasses.replace(ctx, settings=ctx.settings.model_copy(update={"hunt_confirm_limit": 3}))
     registry = build_registry(fakes, mode="red")
     sid = await run_hunt(["satta gov.in"], store=store, sinks=[], ctx=ctx, max_queries=5, registry=registry)
 

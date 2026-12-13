@@ -104,6 +104,14 @@ Each exports `class <Name>Agent(BaseAgent)` with `name = "<name>"`. LLM prompts 
   - `GET /api/reports/{scan_id}.pdf|.html`
   - `GET /api/stix/{scan_id}` (STIX 2.1 bundle)
   - `GET /api/health`
+  - Round 13 (all JSON, behind the auth middleware; domains in paths are checked with `normalize_target`, 400 when bad):
+    - `POST /api/watchlist/{domain}/reported` `{reported, date?: YYYY-MM-DD, note?}` -> watchlist row; 404 if not on the watchlist
+    - `POST /api/watchlist/{domain}/recheck` -> `{scan_id}` (a normal full scan); 404 if not on the watchlist
+    - `GET /api/domains/{domain}/ownership` -> `{domain, verified, record_name, record_value, token}`; creates the token once
+    - `POST /api/domains/{domain}/ownership/verify` -> `{domain, verified, found, detail}`; looks up the TXT record `_kavach-verify.<domain>` (8 s limit); 400 if no token yet
+    - `POST /api/twins` `{domain}` -> `{scan_id}` (scan kind `twins`, runs `run_twins`)
+    - `GET /api/campaigns` -> `{campaigns, graph: {nodes, edges}, generated_at}` (computed from confirmed findings by `campaigns.build_campaigns`, no LLM)
+    - `POST /api/sweeps` `{domains?: str[] (max 200), limit?: 1..500, default 40}` -> `{scan_id}` (scan kind `sweep`, runs `run_sweep`; hosts that are new and confirmed get full scans queued, as for hunts)
 - `cli.py`: `kavach scan <target>`, `kavach hunt`, `kavach serve`, printing events to the terminal.
 
 ## Dashboard (owner: web builder) — `apps/web/`

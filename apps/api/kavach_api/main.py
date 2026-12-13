@@ -7,8 +7,10 @@ Build with `create_app(AppDeps(...))` (tests) or run with
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 import logging
 import os
+import secrets
 import uuid
 from collections.abc import AsyncIterator, Coroutine
 from contextlib import asynccontextmanager
@@ -22,9 +24,11 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from agents.core import LLM, Settings, get_settings
-from agents.core.events import Event
+from agents.core.events import Event, Sink
+from tools import dns as dns_tools
 
 from .auth import LOGIN_DETAIL_BLOCKED, MEDIA_TTL_S, SESSION_TTL_S, Auth, AuthMiddleware, ticket_from_uri
+from .campaigns import build_campaigns
 from .check import RATE_WINDOW_S, CheckError, RateLimiter, check_link
 from .orchestrator import (
     create_scan_row,
@@ -33,6 +37,7 @@ from .orchestrator import (
     normalize_target,
     run_hunt,
     run_scan,
+    run_twins,
 )
 from .registry import Registry, default_registry
 from .scheduler import recheck_watchlist
@@ -92,6 +97,46 @@ class CheckIn(BaseModel):
 
 class LoginIn(BaseModel):
     key: str = Field(max_length=512)
+
+
+class ReportedIn(BaseModel):
+    reported: bool
+    date: dt.date | None = None  # YYYY-MM-DD; today (UTC) when reported is true and this is null
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class TwinsIn(BaseModel):
+    domain: str = Field(min_length=1, max_length=253)
+
+
+class SweepIn(BaseModel):
+    domains: list[Annotated[str, Field(min_length=1, max_length=253)]] = Field(default_factory=list, max_length=200)
+    limit: int = Field(default=40, ge=1, le=500)
+
+
+DNS_TIMEOUT_S = 8.0  # longest a DNS ownership check may take
+
+
+def _plain_domain(raw: str) -> str:
+    """A bare domain name, lower-cased and stripped. Anything else (URLs, paths, ports) is a 400."""
+    cleaned = (raw or "").strip().lower()
+    try:
+        _, host = normalize_target(cleaned)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    if host != cleaned:
+        raise HTTPException(status_code=400, detail="give a plain domain name, such as example.gov.in")
+    return host
+
+
+def _ownership_body(domain: str, token: str, verified: bool) -> dict[str, Any]:
+    return {
+        "domain": domain,
+        "verified": verified,
+        "record_name": f"_kavach-verify.{domain}",
+        "record_value": f"kavach-verify={token}",
+        "token": token,
+    }
 
 
 def _valid_uuid(value: str) -> str | None:
@@ -185,7 +230,7 @@ def create_app(deps: AppDeps | None = None) -> FastAPI:
         recorder = ReplayRecorder(s.replay_dir)
         ctx = make_context(s, deps.llm, pool)
         registry = deps.registry if deps.registry is not None else default_registry
-        sinks = [broadcaster, recorder, StoreSink(store)]
+        sinks: list[Sink] = [broadcaster, recorder, StoreSink(store)]
 
         app.state.settings = s
         app.state.store = store
@@ -349,6 +394,99 @@ def create_app(deps: AppDeps | None = None) -> FastAPI:
     @app.get("/api/watchlist")
     async def watchlist() -> list[dict[str, Any]]:
         return await app.state.store.list_watchlist()
+
+    @app.post("/api/watchlist/{domain}/reported")
+    async def watchlist_reported(domain: str, body: ReportedIn) -> dict[str, Any]:
+        host = _plain_domain(domain)
+        row = await app.state.store.mark_reported(host, body.reported, body.date, body.note)
+        if row is None:
+            raise HTTPException(status_code=404, detail="domain is not on the watchlist")
+        return row
+
+    @app.post("/api/watchlist/{domain}/recheck")
+    async def watchlist_recheck(domain: str) -> dict[str, str]:
+        host = _plain_domain(domain)
+        st = app.state
+        if await st.store.get_watch(host) is None:
+            raise HTTPException(status_code=404, detail="domain is not on the watchlist")
+        scan_id = await create_scan_row(st.store, target=host, domain=host, kind="scan")
+        st.broadcaster.open(scan_id)
+        _spawn(app, _background(app, scan_id, run_scan(
+            host, store=st.store, sinks=st.sinks, ctx=st.ctx, scan_id=scan_id, registry=st.registry,
+        )))
+        return {"scan_id": scan_id}
+
+    @app.get("/api/domains/{domain}/ownership")
+    async def domain_ownership(domain: str) -> dict[str, Any]:
+        host = _plain_domain(domain)
+        st = app.state.store
+        own = await st.get_ownership(host)
+        token = own["ownership_token"] if own else None
+        if not token:
+            token = secrets.token_urlsafe(18)
+            await st.set_ownership_token(host, token)
+        return _ownership_body(host, token, bool(own and own["verified_owner"]))
+
+    @app.post("/api/domains/{domain}/ownership/verify")
+    async def domain_ownership_verify(domain: str) -> dict[str, Any]:
+        host = _plain_domain(domain)
+        st = app.state.store
+        own = await st.get_ownership(host)
+        if own is None or not own["ownership_token"]:
+            raise HTTPException(status_code=400, detail="no ownership token yet; call GET ownership first")
+        record_name = f"_kavach-verify.{host}"
+        expected = f"kavach-verify={own['ownership_token']}"
+        try:
+            info = await asyncio.wait_for(dns_tools.resolve(record_name), timeout=DNS_TIMEOUT_S)
+        except TimeoutError:
+            return {"domain": host, "verified": False, "found": [],
+                    "detail": "The DNS lookup timed out. Try again in a minute."}
+        except Exception:  # noqa: BLE001 - a failed lookup is "not verified", never a server error
+            log.warning("ownership DNS lookup failed for a domain")
+            return {"domain": host, "verified": False, "found": [],
+                    "detail": "The DNS lookup failed. Try again later."}
+        found = list(info.txt)
+        if info.error:
+            return {"domain": host, "verified": False, "found": found,
+                    "detail": "The DNS lookup failed. Try again later."}
+        if expected in found:
+            await st.set_verified_owner(host)
+            return {"domain": host, "verified": True, "found": found,
+                    "detail": f"Verified. The TXT record at {record_name} matches."}
+        return {"domain": host, "verified": False, "found": found,
+                "detail": f"No matching TXT record at {record_name} yet. Add it, wait for DNS to update, "
+                          "then check again."}
+
+    @app.post("/api/twins")
+    async def start_twins(body: TwinsIn) -> dict[str, str]:
+        host = _plain_domain(body.domain)
+        st = app.state
+        scan_id = await create_scan_row(st.store, target=host, domain=host, kind="twins")
+        st.broadcaster.open(scan_id)
+        _spawn(app, _background(app, scan_id, run_twins(
+            host, store=st.store, sinks=st.sinks, ctx=st.ctx, scan_id=scan_id, registry=st.registry,
+        )))
+        return {"scan_id": scan_id}
+
+    @app.get("/api/campaigns")
+    async def campaigns() -> dict[str, Any]:
+        return build_campaigns(await app.state.store.confirmed_findings())
+
+    @app.post("/api/sweeps")
+    async def start_sweep(body: SweepIn) -> dict[str, str]:
+        # Imported here so the API still starts in a build where the sweep runner is missing.
+        from .orchestrator import run_sweep
+
+        hosts = list(dict.fromkeys(_plain_domain(d) for d in body.domains))
+        target = f"sweep: {len(hosts)} domains" if hosts else "sweep: known official domains"
+        st = app.state
+        scan_id = await create_scan_row(st.store, target=target, domain="sweep", kind="sweep")
+        st.broadcaster.open(scan_id)
+        _spawn(app, _background(app, scan_id, run_sweep(
+            hosts, store=st.store, sinks=st.sinks, ctx=st.ctx, limit=body.limit, scan_id=scan_id,
+            registry=st.registry, follow_up=lambda found: _queue_full_scans(app, found),
+        )))
+        return {"scan_id": scan_id}
 
     @app.get("/api/stats")
     async def stats() -> dict[str, Any]:

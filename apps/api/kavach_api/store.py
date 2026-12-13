@@ -15,7 +15,7 @@ import uuid
 from collections import Counter
 from collections.abc import Iterable
 from contextlib import suppress
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any, Protocol
 
 from agents.core.events import Event
@@ -25,6 +25,20 @@ from agents.core.settings import Settings
 log = logging.getLogger("kavach.store")
 
 LEVELS = ("red", "amber", "green", "unknown")
+# Findings that mean "this site is compromised" (kept in step with orchestrator.CONFIRMED_KINDS).
+CONFIRMED_KINDS = ("cloaking", "injected_spam", "redirect_hijack")
+_CONFIRMED_FIELDS = ("id", "scan_id", "agent", "kind", "severity", "summary", "url", "data", "created_at")
+# Each watchlist row carries the owner flag and the level, risk and headline of the site's latest finished
+# full scan. A site confirmed only by a hunt has no full scan yet: it shows as red while still compromised.
+_WATCH_SELECT = (
+    "select w.*, coalesce(d.verified_owner, false) as verified_owner, "
+    "coalesce(s.level, case when w.still_compromised then 'red' end) as level, "
+    "s.risk_score, s.headline, s.id as scan_id, s.started as last_scan "
+    "from watchlist w left join domains d on d.domain = w.domain "
+    "left join lateral (select id, started, level, risk_score, headline from scans "
+    "where scans.domain = w.domain and scans.kind = 'scan' and scans.level is not null "
+    "order by scans.started desc limit 1) s on true"
+)
 FLUSH_INTERVAL_S = 0.5
 FLUSH_BATCH = 50
 MAX_BUFFERED_EVENTS = 10_000
@@ -149,11 +163,21 @@ class Store(Protocol):
 
     async def list_watchlist(self) -> list[dict[str, Any]]: ...
 
+    async def mark_reported(
+        self, domain: str, reported: bool, date: date | None, note: str | None
+    ) -> dict[str, Any] | None: ...
+
     async def stats(self) -> dict[str, Any]: ...
 
     async def upsert_domain(
         self, domain: str, *, organisation: str | None = None, state: str | None = None, sector: str | None = None
     ) -> None: ...
+
+    async def get_ownership(self, domain: str) -> dict[str, Any] | None: ...
+
+    async def set_ownership_token(self, domain: str, token: str) -> None: ...
+
+    async def set_verified_owner(self, domain: str) -> None: ...
 
     async def scan_rows(self) -> list[dict[str, Any]]: ...
 
@@ -165,6 +189,8 @@ class Store(Protocol):
     ) -> None: ...
 
     async def list_lookalikes(self, limit: int = 200) -> list[dict[str, Any]]: ...
+
+    async def confirmed_findings(self, limit: int = 2000) -> list[dict[str, Any]]: ...
 
     async def ping(self) -> bool: ...
 
@@ -280,13 +306,35 @@ class MemoryStore:
         if notes is not None:
             row["notes"] = notes
 
+    def _watch_row(self, row: dict[str, Any]) -> dict[str, Any]:
+        """A copy of a watchlist row, with the owner flag from the domains row (false when there is none)."""
+        domain_row = self._domains.get(row["domain"]) or {}
+        scans = [s for s in self._scans.values()
+                 if s["domain"] == row["domain"] and s["kind"] == "scan" and s["level"] is not None]
+        latest = max(scans, key=lambda s: s["started"]) if scans else {}
+        level = latest.get("level") or ("red" if row["still_compromised"] else None)
+        return dict(row, verified_owner=bool(domain_row.get("verified_owner", False)), level=level,
+                    risk_score=latest.get("risk_score"), headline=latest.get("headline"),
+                    scan_id=latest.get("id"), last_scan=latest.get("started"))
+
     async def get_watch(self, domain: str) -> dict[str, Any] | None:
         row = self._watch.get(domain)
-        return dict(row) if row else None
+        return self._watch_row(row) if row else None
 
     async def list_watchlist(self) -> list[dict[str, Any]]:
         rows = sorted(self._watch.values(), key=lambda r: r["last_checked"], reverse=True)
-        return [dict(r) for r in rows]
+        return [self._watch_row(r) for r in rows]
+
+    async def mark_reported(
+        self, domain: str, reported: bool, date: date | None, note: str | None
+    ) -> dict[str, Any] | None:
+        row = self._watch.get(domain)
+        if row is None:
+            return None
+        row["reported_to_certin"] = (date or datetime.now(UTC).date()) if reported else None
+        if note is not None:
+            row["notes"] = note
+        return self._watch_row(row)
 
     async def stats(self) -> dict[str, Any]:
         rows = [(r["domain"], r["level"]) for r in self._scans.values() if r["kind"] == "scan"]
@@ -295,9 +343,27 @@ class MemoryStore:
     async def upsert_domain(
         self, domain: str, *, organisation: str | None = None, state: str | None = None, sector: str | None = None
     ) -> None:
-        row = self._domains.setdefault(domain, {"domain": domain, "suffix": suffix_of(domain)})
+        row = self._domain_row(domain)
         row.update({k: v for k, v in {"organisation": organisation, "state": state, "sector": sector}.items()
                     if v is not None})
+
+    def _domain_row(self, domain: str) -> dict[str, Any]:
+        return self._domains.setdefault(domain, {
+            "domain": domain, "suffix": suffix_of(domain), "verified_owner": False, "ownership_token": None,
+        })
+
+    async def get_ownership(self, domain: str) -> dict[str, Any] | None:
+        row = self._domains.get(domain)
+        if row is None:
+            return None
+        return {"domain": domain, "verified_owner": bool(row.get("verified_owner", False)),
+                "ownership_token": row.get("ownership_token")}
+
+    async def set_ownership_token(self, domain: str, token: str) -> None:
+        self._domain_row(domain)["ownership_token"] = token
+
+    async def set_verified_owner(self, domain: str) -> None:
+        self._domain_row(domain)["verified_owner"] = True
 
     async def scan_rows(self) -> list[dict[str, Any]]:
         return [
@@ -328,6 +394,16 @@ class MemoryStore:
     async def list_lookalikes(self, limit: int = 200) -> list[dict[str, Any]]:
         rows = sorted(self._lookalikes.values(), key=lambda r: r["first_seen"], reverse=True)
         return [dict(r) for r in rows[:limit]]
+
+    async def confirmed_findings(self, limit: int = 2000) -> list[dict[str, Any]]:
+        rows = [
+            {k: f[k] for k in _CONFIRMED_FIELDS}
+            for findings in self._findings.values()
+            for f in findings
+            if f["kind"] in CONFIRMED_KINDS
+        ]
+        rows.sort(key=lambda r: (r["created_at"], r["id"]), reverse=True)
+        return rows[:limit]
 
     async def ping(self) -> bool:
         return False  # no database behind this store
@@ -482,12 +558,25 @@ class PgStore:
         )
 
     async def get_watch(self, domain: str) -> dict[str, Any] | None:
-        rec = await self._pool.fetchrow("select * from watchlist where domain = $1", domain)
+        rec = await self._pool.fetchrow(_WATCH_SELECT + " where w.domain = $1", domain)
         return _record(rec) if rec else None
 
     async def list_watchlist(self) -> list[dict[str, Any]]:
-        rows = await self._pool.fetch("select * from watchlist order by last_checked desc")
+        rows = await self._pool.fetch(_WATCH_SELECT + " order by w.last_checked desc")
         return [_record(r) for r in rows]
+
+    async def mark_reported(
+        self, domain: str, reported: bool, date: date | None, note: str | None
+    ) -> dict[str, Any] | None:
+        when = (date or datetime.now(UTC).date()) if reported else None
+        rec = await self._pool.fetchrow(
+            "update watchlist set reported_to_certin = $2, notes = coalesce($3, notes) "
+            "where domain = $1 returning domain",
+            domain, when, note,
+        )
+        if rec is None:
+            return None
+        return await self.get_watch(domain)
 
     async def stats(self) -> dict[str, Any]:
         rows = await self._pool.fetch("select domain, level from scans where kind = 'scan'")
@@ -504,6 +593,26 @@ class PgStore:
             "state = coalesce(excluded.state, domains.state), "
             "sector = coalesce(excluded.sector, domains.sector)",
             domain, suffix_of(domain), organisation, state, sector,
+        )
+
+    async def get_ownership(self, domain: str) -> dict[str, Any] | None:
+        rec = await self._pool.fetchrow(
+            "select domain, verified_owner, ownership_token from domains where domain = $1", domain
+        )
+        return _record(rec) if rec else None
+
+    async def set_ownership_token(self, domain: str, token: str) -> None:
+        await self._pool.execute(
+            "insert into domains (domain, suffix, ownership_token) values ($1, $2, $3) "
+            "on conflict (domain) do update set ownership_token = excluded.ownership_token",
+            domain, suffix_of(domain), token,
+        )
+
+    async def set_verified_owner(self, domain: str) -> None:
+        await self._pool.execute(
+            "insert into domains (domain, suffix, verified_owner) values ($1, $2, true) "
+            "on conflict (domain) do update set verified_owner = true",
+            domain, suffix_of(domain),
         )
 
     async def scan_rows(self) -> list[dict[str, Any]]:
@@ -529,6 +638,14 @@ class PgStore:
 
     async def list_lookalikes(self, limit: int = 200) -> list[dict[str, Any]]:
         rows = await self._pool.fetch("select * from lookalikes order by first_seen desc limit $1", limit)
+        return [_record(r) for r in rows]
+
+    async def confirmed_findings(self, limit: int = 2000) -> list[dict[str, Any]]:
+        rows = await self._pool.fetch(
+            f"select {', '.join(_CONFIRMED_FIELDS)} from findings where kind = any($1::text[]) "
+            "order by created_at desc, id desc limit $2",
+            list(CONFIRMED_KINDS), limit,
+        )
         return [_record(r) for r in rows]
 
     async def ping(self) -> bool:

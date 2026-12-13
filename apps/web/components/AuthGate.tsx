@@ -5,7 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { refreshMediaTicket, useAuthSnapshot } from "@/lib/auth";
 
 // Pages that work logged out. Everything else needs a session when the API requires one.
-const PUBLIC_PATHS = ["/login", "/check", "/health"];
+const PUBLIC_PATHS = ["/login", "/check", "/health", "/guide"];
 const REFRESH_MS = 5 * 60 * 1000;
 
 function isPublicPath(pathname: string): boolean {

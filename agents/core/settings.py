@@ -5,6 +5,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -76,6 +77,10 @@ class Settings(BaseSettings):
     http_timeout_s: float = 20.0
     agent_max_steps: int = 40
     agent_time_limit_s: int = 240
+    # Distinct suspect sites a hunt or sweep checks live with Chameleon (env KAVACH_HUNT_CONFIRM_LIMIT).
+    hunt_confirm_limit: int = Field(
+        default=6, validation_alias=AliasChoices("KAVACH_HUNT_CONFIRM_LIMIT", "hunt_confirm_limit")
+    )
 
     # Storage
     data_dir: Path = ROOT / "data"

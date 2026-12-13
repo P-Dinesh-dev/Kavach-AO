@@ -4,16 +4,58 @@
 // IndiaMapClient (dynamic import, ssr: false), because MapLibre reads window at import time.
 
 import { useEffect, useRef } from "react";
-import { Map as MapLibreMap, Popup, setWorkerUrl } from "maplibre-gl";
+import { Map as MapLibreMap, Popup, setWorkerUrl, type StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { INDIA_CENTRE, mapFeatures, type MapPoint } from "@/lib/geo";
+import { mapFeatures, type MapPoint } from "@/lib/geo";
 
-const STYLE_URL = "https://demotiles.maplibre.org/style.json";
 // Turbopack does not bundle MapLibre's worker, so it is served from public/. Copy it again from
 // node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs whenever maplibre-gl is upgraded.
 setWorkerUrl("/maplibre-gl-worker.mjs");
 const SOURCE = "states";
 const LAYER = "states-circles";
+const BOUNDARY_SOURCE = "india-boundary";
+const BOUNDARY_ATTRIBUTION = "Boundary: Survey of India outline via DataMeet (CC0)";
+
+// Inline style with no external tiles. The only data is the India outline served from public/.
+// Circles for states are added on top once the map loads.
+const STYLE: StyleSpecification = {
+  version: 8,
+  sources: {
+    [BOUNDARY_SOURCE]: {
+      type: "geojson",
+      data: "/india-boundary.geojson",
+    },
+  },
+  layers: [
+    { id: "background", type: "background", paint: { "background-color": "#e0f2fe" } },
+    {
+      id: "india-fill",
+      type: "fill",
+      source: BOUNDARY_SOURCE,
+      paint: { "fill-color": "#ffffff" },
+    },
+    {
+      id: "india-outline",
+      type: "line",
+      source: BOUNDARY_SOURCE,
+      paint: { "line-color": "#64748b", "line-width": 1 },
+    },
+  ],
+};
+
+// The whole outline, from Indira Point to the northern tip of Ladakh, so every region is in view.
+const INDIA_BOUNDS: [[number, number], [number, number]] = [
+  [68, 6.5],
+  [97.5, 37.2],
+];
+
+// India with a wide margin, so the map cannot be panned into empty space. It must be much wider than
+// INDIA_BOUNDS: a wide map showing all of India from north to south spans about 60 degrees of longitude,
+// and narrower limits would force MapLibre to zoom in and cut off Ladakh and Jammu and Kashmir.
+const MAX_BOUNDS: [[number, number], [number, number]] = [
+  [45, -2],
+  [120, 44],
+];
 
 export default function IndiaMap({ points, height = 420 }: { points: MapPoint[]; height?: number }) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -26,9 +68,11 @@ export default function IndiaMap({ points, height = 420 }: { points: MapPoint[];
     if (!containerRef.current) return;
     const map = new MapLibreMap({
       container: containerRef.current,
-      style: STYLE_URL,
-      center: INDIA_CENTRE,
-      zoom: 3.6,
+      style: STYLE,
+      bounds: INDIA_BOUNDS,
+      fitBoundsOptions: { padding: 12 },
+      minZoom: 2,
+      maxBounds: MAX_BOUNDS,
       attributionControl: { compact: true },
     });
     mapRef.current = map;
@@ -108,6 +152,7 @@ export default function IndiaMap({ points, height = 420 }: { points: MapPoint[];
       <p className="text-xs text-slate-500">
         Circle size: pages scanned. Colour: share compromised (green low, red high). Click a circle for numbers.
       </p>
+      <p className="text-xs text-slate-400">{BOUNDARY_ATTRIBUTION}</p>
     </div>
   );
 }

@@ -1,9 +1,12 @@
 """LangGraph orchestration for Kavach.
 
-Scan:  prepare -> chameleon | librarian | locksmith (in parallel) -> translator -> finish
+Scan:  prepare -> chameleon | librarian | locksmith | victim_sim (in parallel) -> translator -> finish
+       victim_sim runs only with a live desktop; without one it is skipped with a step event.
+       finish: a green verdict clears the compromised flag of a listed site (a clean re-check).
 Hunt:  hunt -> confirm (top official suspects, new sites first, one at a time) -> summary
        -> follow_up(new confirmed sites): the API queues a full scan of each (Librarian, Locksmith,
           report), because a hunt itself runs only the Hunter and Chameleon.
+Sweep: sweep -> confirm -> summary -> follow_up, the same as a hunt, with the Sweeper as the source.
 Twins: twins -> summary
 
 Every agent runs through `run_with_limits`, so a crash or a timeout becomes a `retry_later` finding and
@@ -20,6 +23,7 @@ import re
 import uuid
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from typing import Annotated, Any, TypedDict
 from urllib.parse import urlsplit
 
@@ -112,6 +116,11 @@ class HuntState(TypedDict, total=False):
     findings: Annotated[list[Finding], operator.add]
 
 
+class SweepState(TypedDict, total=False):
+    scan_id: str
+    findings: Annotated[list[Finding], operator.add]
+
+
 class TwinsState(TypedDict, total=False):
     scan_id: str
     domain: str
@@ -164,24 +173,28 @@ async def _run_agent(
     return findings
 
 
-async def _hunt_with_limits(
-    run: _Run, cls: type, seeds: list[str], max_queries: int, child: Emitter
+async def _call_with_limits(
+    run: _Run,
+    name: str,
+    label: str,
+    cls: type,
+    child: Emitter,
+    call: Callable[[Any], Awaitable[list[Finding]]],
 ) -> list[Finding]:
+    """Build a discovery agent (Hunter or Sweeper) and run one call on it under the time limit. Never raises."""
     await child.status("running")
     try:
         agent = cls(run.ctx)
-        found = await asyncio.wait_for(
-            agent.hunt(seeds, child, max_queries), timeout=run.settings.agent_time_limit_s
-        )
+        found = await asyncio.wait_for(call(agent), timeout=run.settings.agent_time_limit_s)
     except TimeoutError:
         await child.error("time limit reached")
         await child.status("failed", "timed out")
-        return [_retry("hunter", None, "Hunter ran out of time; retry later.")]
+        return [_retry(name, None, f"{label} ran out of time; retry later.")]
     except Exception as e:  # noqa: BLE001
-        log.exception("hunter failed")
+        log.exception("%s failed", name)
         await child.error(f"{type(e).__name__}: {e}")
         await child.status("failed", type(e).__name__)
-        return [_retry("hunter", None, f"Hunter failed ({type(e).__name__}); retry later.")]
+        return [_retry(name, None, f"{label} failed ({type(e).__name__}); retry later.")]
     for f in found:
         await child.finding(f)
     await child.status("done", f"{len(found)} finding(s)")
@@ -237,6 +250,21 @@ async def _mark_red(run: _Run, domain: str, verdict: Verdict, emit: Emitter) -> 
     )
     if sent:
         await emit.emit("log", "Telegram alert sent")
+
+
+async def _clear_on_recheck(run: _Run, domain: str, emit: Emitter) -> None:
+    """A green full scan of a listed site that is still flagged clears the flag. Only green does this."""
+    prev = await run.store.get_watch(domain)
+    if prev is None or not prev.get("still_compromised"):
+        return
+    day = datetime.now(UTC).strftime("%Y-%m-%d")
+    await run.store.upsert_watchlist(
+        domain,
+        still_compromised=False,
+        last_scan_id=run.scan_id,
+        notes=f"Clean on re-check {day} (scan {run.scan_id[:8]})",
+    )
+    await emit.step(f"{domain} now looks clean; the watchlist no longer marks it as compromised")
 
 
 def _new_confirmed(findings: list[Finding], confirmed: set[str]) -> list[str]:
@@ -295,6 +323,14 @@ def build_scan_graph(run: _Run) -> Any:
         await _persist(run, found, emit)
         return {"findings": found}
 
+    async def victim_sim(state: ScanState) -> dict[str, Any]:
+        if run.ctx.browser is None:  # the phone visit needs a live desktop
+            await emit.step("Victim Simulator skipped: no live desktop")
+            return {}
+        found = await _run_agent(run, "victim_sim", arg=state["url"], url=state["url"], emit=emit)
+        await _persist(run, found, emit)
+        return {"findings": found}
+
     async def translator(state: ScanState) -> dict[str, Any]:
         payload = json.dumps(
             {
@@ -320,6 +356,8 @@ def build_scan_graph(run: _Run) -> Any:
         )
         if verdict.level == "red":
             await _mark_red(run, state["domain"], verdict, emit)
+        elif verdict.level == "green":
+            await _clear_on_recheck(run, state["domain"], emit)
         await emit.emit("verdict", verdict.headline, **verdict.model_dump(mode="json"))
         return {"verdict": verdict.model_dump(mode="json")}
 
@@ -328,15 +366,58 @@ def build_scan_graph(run: _Run) -> Any:
     g.add_node("chameleon", chameleon)
     g.add_node("librarian", librarian)
     g.add_node("locksmith", locksmith)
+    g.add_node("victim_sim", victim_sim)
     g.add_node("translator", translator)
     g.add_node("finish", finish)
     g.add_edge(START, "prepare")
-    for name in CHECKERS:
+    for name in (*CHECKERS, "victim_sim"):
         g.add_edge("prepare", name)
-    g.add_edge(list(CHECKERS), "translator")  # join: waits for all three
+    g.add_edge([*CHECKERS, "victim_sim"], "translator")  # join: waits for every parallel node
     g.add_edge("translator", "finish")
     g.add_edge("finish", END)
     return g.compile()
+
+
+async def _confirm_suspects(run: _Run, emit: Emitter, findings: list[Finding]) -> list[Finding]:
+    """Chameleon checks the top official suspects one at a time, up to the hunt confirm limit."""
+    suspects = _top_official_suspects(findings, limit=run.settings.hunt_confirm_limit)
+    if not suspects:
+        await emit.step("No official suspects to confirm")
+        return []
+    new: list[Finding] = []
+    for s in suspects:
+        await emit.step(f"Confirming {s.url} with Chameleon", url=s.url)
+        found = await _run_agent(run, "chameleon", arg=s.url or "", url=s.url, emit=emit)
+        await _persist(run, found, emit)
+        new.extend(found)
+    return new
+
+
+async def _summarise_discovery(run: _Run, emit: Emitter, findings: list[Finding], prefix: str) -> None:
+    """Headline and watchlist for a hunt or a sweep, then follow-up scans for new confirmed sites."""
+    suspects = sum(1 for f in findings if f.kind == "suspect_url")
+    confirmed = {_host(f.url) for f in findings if f.kind in CONFIRMED_KINDS and f.url}
+    headline = f"{prefix}: {suspects} suspect(s) found, {len(confirmed)} site(s) confirmed as compromised"
+    await run.store.finish_scan(run.scan_id, risk_score=None, level="unknown", headline=headline)
+    await emit.step(headline)
+    # Sites Chameleon confirmed in the live browser join the watchlist (official domains only).
+    for host in sorted(h for h in confirmed if h):
+        hits = [f for f in findings if f.kind in CONFIRMED_KINDS and _host(f.url) == host]
+        verdict = Verdict(
+            target=host,
+            risk_score=max(f.severity for f in hits),
+            level="red",
+            headline=f"{host} is showing gambling or scam content to visitors or search engines.",
+            findings=hits,
+        )
+        await _mark_red(run, host, verdict, emit)
+    new_hosts = _new_confirmed(findings, confirmed)[:MAX_AUTO_SCANS]
+    if new_hosts and run.follow_up is not None:
+        await emit.step(f"Queuing a full scan of {len(new_hosts)} new site(s): {', '.join(new_hosts)}")
+        try:
+            await run.follow_up(new_hosts)
+        except Exception:  # noqa: BLE001 - a follow-up failure must not fail the finished run
+            log.exception("could not queue follow-up scans for %s %s", prefix.lower(), run.scan_id)
 
 
 def build_hunt_graph(run: _Run, seeds: list[str], max_queries: int) -> Any:
@@ -348,50 +429,17 @@ def build_hunt_graph(run: _Run, seeds: list[str], max_queries: int) -> Any:
         if cls is None:
             found = [_retry("hunter", None, "Hunter is not available in this build; retry later.")]
         else:
-            found = await _hunt_with_limits(run, cls, seeds, max_queries, child)
+            found = await _call_with_limits(
+                run, "hunter", "Hunter", cls, child, lambda a: a.hunt(seeds, child, max_queries)
+            )
         await _persist(run, found, emit)
         return {"findings": found}
 
     async def confirm(state: HuntState) -> dict[str, Any]:
-        suspects = _top_official_suspects(state.get("findings", []))
-        if not suspects:
-            await emit.step("No official suspects to confirm")
-            return {}
-        new: list[Finding] = []
-        for s in suspects:
-            await emit.step(f"Confirming {s.url} with Chameleon", url=s.url)
-            found = await _run_agent(run, "chameleon", arg=s.url or "", url=s.url, emit=emit)
-            await _persist(run, found, emit)
-            new.extend(found)
-        return {"findings": new}
+        return {"findings": await _confirm_suspects(run, emit, list(state.get("findings", [])))}
 
     async def summary(state: HuntState) -> dict[str, Any]:
-        findings = list(state.get("findings", []))
-        suspects = sum(1 for f in findings if f.kind == "suspect_url")
-        confirmed = {_host(f.url) for f in findings if f.kind in CONFIRMED_KINDS and f.url}
-        headline = (
-            f"Hunt: {suspects} suspect(s) found, {len(confirmed)} site(s) confirmed as compromised"
-        )
-        await run.store.finish_scan(run.scan_id, risk_score=None, level="unknown", headline=headline)
-        await emit.step(headline)
-        # Sites Chameleon confirmed in the live browser join the watchlist (official domains only).
-        for host in sorted(h for h in confirmed if h):
-            hits = [f for f in findings if f.kind in CONFIRMED_KINDS and _host(f.url) == host]
-            verdict = Verdict(
-                target=host,
-                risk_score=max(f.severity for f in hits),
-                level="red",
-                headline=f"{host} is showing gambling or scam content to visitors or search engines.",
-                findings=hits,
-            )
-            await _mark_red(run, host, verdict, emit)
-        new_hosts = _new_confirmed(findings, confirmed)[:MAX_AUTO_SCANS]
-        if new_hosts and run.follow_up is not None:
-            await emit.step(f"Queuing a full scan of {len(new_hosts)} new site(s): {', '.join(new_hosts)}")
-            try:
-                await run.follow_up(new_hosts)
-            except Exception:  # noqa: BLE001 - a follow-up failure must not fail the finished hunt
-                log.exception("could not queue follow-up scans for hunt %s", run.scan_id)
+        await _summarise_discovery(run, emit, list(state.get("findings", [])), "Hunt")
         return {}
 
     g: StateGraph = StateGraph(HuntState)
@@ -400,6 +448,40 @@ def build_hunt_graph(run: _Run, seeds: list[str], max_queries: int) -> Any:
     g.add_node("summary", summary)
     g.add_edge(START, "hunt")
     g.add_edge("hunt", "confirm")
+    g.add_edge("confirm", "summary")
+    g.add_edge("summary", END)
+    return g.compile()
+
+
+def build_sweep_graph(run: _Run, domains: list[str], limit: int) -> Any:
+    """Sweep -> confirm -> summary. `domains` empty means the Sweeper picks the official domains itself."""
+    emit = run.emitter()
+
+    async def sweep(state: SweepState) -> dict[str, Any]:
+        cls = run.registry.get("sweeper")
+        child = emit.child("sweeper")
+        if cls is None:
+            found = [_retry("sweeper", None, "Sweeper is not available in this build; retry later.")]
+        else:
+            found = await _call_with_limits(
+                run, "sweeper", "Sweeper", cls, child, lambda a: a.sweep(domains, child, limit)
+            )
+        await _persist(run, found, emit)
+        return {"findings": found}
+
+    async def confirm(state: SweepState) -> dict[str, Any]:
+        return {"findings": await _confirm_suspects(run, emit, list(state.get("findings", [])))}
+
+    async def summary(state: SweepState) -> dict[str, Any]:
+        await _summarise_discovery(run, emit, list(state.get("findings", [])), "Sweep")
+        return {}
+
+    g: StateGraph = StateGraph(SweepState)
+    g.add_node("sweep", sweep)
+    g.add_node("confirm", confirm)
+    g.add_node("summary", summary)
+    g.add_edge(START, "sweep")
+    g.add_edge("sweep", "confirm")
     g.add_edge("confirm", "summary")
     g.add_edge("summary", END)
     return g.compile()
@@ -544,6 +626,34 @@ async def run_twins(
     return await _execute(run, graph, {"scan_id": sid, "domain": host, "findings": []})
 
 
+async def run_sweep(
+    domains: Iterable[str] = (),
+    *,
+    store: Store,
+    sinks: Iterable[Sink],
+    ctx: AgentContext,
+    limit: int = 40,
+    scan_id: str | None = None,
+    registry: Registry | None = None,
+    follow_up: FollowUp | None = None,
+) -> str:
+    """Sweep official sites' sitemaps for suspect pages, then confirm and summarise like a hunt."""
+    domain_list = [d.strip().lower() for d in domains if d and d.strip()]
+    label = f"sweep: {len(domain_list)} domains" if domain_list else "sweep: known official domains"
+    sid = scan_id or await create_scan_row(store, target=label, domain="sweep", kind="sweep")
+    if not domain_list:
+        # Sites Kavach already knows go first; the sweeper adds Common Crawl hosts only when these run out.
+        try:
+            known = [str(d.get("domain")) for d in await store.list_domains() if d.get("domain")]
+        except Exception:  # noqa: BLE001 - a store hiccup only means the sweeper picks hosts itself
+            known = []
+        ctx = replace(ctx, extra={**ctx.extra, "store_domains": known})
+    run = await _make_run(sid, store, sinks, ctx, registry)
+    run.follow_up = follow_up
+    graph = build_sweep_graph(run, domain_list, limit)
+    return await _execute(run, graph, {"scan_id": sid, "findings": []})
+
+
 def make_context(
     settings: Settings | None = None, llm: LLM | None = None, browser_pool: Any = None
 ) -> AgentContext:
@@ -567,6 +677,7 @@ __all__: list[str] = [
     "CONFIRMED_KINDS",
     "build_hunt_graph",
     "build_scan_graph",
+    "build_sweep_graph",
     "build_twins_graph",
     "create_scan_row",
     "is_official_host",
@@ -575,5 +686,6 @@ __all__: list[str] = [
     "normalize_target",
     "run_hunt",
     "run_scan",
+    "run_sweep",
     "run_twins",
 ]
