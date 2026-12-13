@@ -1,17 +1,44 @@
 # Kavach — Setup Handover
 
-**Setup session:** 6–9 December 2026 · **Build session:** 9–10 December 2026
-**Status:** Phases 1–2 built and verified end to end; most of Phases 3–5 built. See §0 for what works and what is missing.
+**Setup session:** 6–9 December 2026 · **Build sessions:** 9–13 December 2026
+**Status (13 Dec 2026):** Live in the cloud. Phases 1–2 done; Phases 3–5 mostly done; Phase 6 not started. **§6 is the full list of what is left.**
 **Plan document:** `C:\Users\Master Dragoo\Downloads\Kavach Software Plan.md` (Dec 5, 2026)
 
-> This file contains no secrets. All keys and passwords live only in `.env`, which is git-ignored and never committed.
+> This file contains no secrets. All keys and passwords live only in `.env` / `.env.cloud`, which are git-ignored and never committed.
 
 ---
 
-## 0. Build status (10 Dec 2026)
+## 0. Build status
 
-**Verified for real, not just unit tests:**
-- 353 offline tests pass (`scripts/py -m pytest -q`); ruff clean.
+### Cloud (since 12 Dec 2026)
+
+| Piece | Where | Notes |
+|---|---|---|
+| API, agents, live desktops, Redis, Caddy, Go fetcher | Azure VM `kavach-vm` (resource group `KAVACH-RG`, **B2as_v2**, Central India), SSH alias `kavach-cloud`, `https://kavach-ao.centralindia.cloudapp.azure.com` | Docker Compose (`docker-compose.cloud.yml`) in `/opt/kavach`; env file `/opt/kavach/.env`. **Auto-shutdown daily at 19:30 UTC (1:00 AM IST)**; start it with `az vm start -n kavach-vm -g KAVACH-RG` (ask the user first: it bills about $0.09/hour while on). |
+| Dashboard | Vercel, `https://kavach-ao.vercel.app` | Deploy with `vercel --prod --yes` from `apps/web`. Login needs the access key (only the user types it). |
+| Database | Supabase `Kavach-AO` (Mumbai) | Migrations applied; scans, findings, evidence and watchlist stored there. |
+| Code | GitHub `P-Dinesh-dev/Kavach-AO`, `main` | CI green. Deploy the backend with `bash scripts/deploy-cloud.sh kavach-cloud` (ships committed code only). |
+
+The friend's laptop (`mokshith-pc`) is **no longer needed**; everything runs on Azure.
+
+**Running work on the VM:** one-off scripts go into `~/jobs/`, are copied into `kavach-api-1` with `docker cp`, and run with `docker exec -w /app`. Mint an API token inside the container with `Auth(settings.kavach_access_key, settings.kavach_secret).issue("session", seconds)`; never type the access key anywhere. Long jobs run in their own container (`docker run -d --network kavach_default --env-file /opt/kavach/.env ... kavach-api`) so a deploy does not kill them.
+
+### Since 10 Dec (12–13 Dec)
+
+- **594 offline tests pass**, ruff clean, web `tsc` + eslint clean.
+- **Hunter finds new sites every hunt:** an 80-query rotating grid with a saved cursor (`cache/hunter/frontier.json`: cursor, pages, known_hosts, seen_hosts, brands_done), a "past month" filter on every third query, and a snowball that searches the betting brands seen on hacked pages. Findings carry `new_site`. The second rotating hunt (13 Dec) found 18 new sites out of 20.
+- **Hunts queue a full scan** (Librarian + Locksmith + report) of up to 3 new sites that Chameleon confirms.
+- **Planted text in ordinary inner pages** (the anits.org case): Librarian opens judged results and checks the live page; Locksmith reads up to 80 inner pages from the homepage.
+- **Sites that block fake Googlebots** (403 / Cloudflare challenge): `fetch_seen` falls back to the phone view; Librarian also runs a plain `site:` search, which catches hijacked titles that keyword searches miss.
+- **Locksmith:** separate time limits per sweep (anything cut off is `retry_later`, never clean); identical spam on many subdomains is grouped into one finding.
+- **Chameleon:** a site that refuses every visitor view is `retry_later`, not clean.
+- **Evidence page:** for each live-checked link it shows what normal visitors, Googlebot and phones from Google were served, plus a plain-language note explaining why cloaked links show 404 in a normal browser.
+- **Agent theatre:** in a hunt, the Librarian, Locksmith and Translator tiles say they are not used in hunts (each confirmed new site gets its own full scan).
+- **anits.org deep dive (12 Dec):** planted "judi togel" / "Togel Online" text on `/apssdc` and `/NSS` (it came over in the migration from anits.edu.in, which was infected between 18 Aug and 21 Sep 2022). A 511-page crawl plus a cloaking check of 120 pages found no other kind of hack. svpec.edu.in copied the same infected NSS paragraph.
+
+### Verified in the first build (10 Dec)
+
+- Lab scan from the dashboard: Chameleon drove a **headed Chromium on the friend's laptop**, shown live in the Agent theatre through noVNC; all three planted behaviours found (cloaking 95, phone redirect hijack 85, hidden spam 90) → RED 95. "Three truths" screenshots, HTML report, STIX bundle, CERT-In evidence pack (draft email, not sent), replay file and Postgres rows all produced.
 - Lab scan from the dashboard: Chameleon drove a **headed Chromium on the friend's laptop**, shown live in the Agent theatre through noVNC; all three planted behaviours found (cloaking 95, phone redirect hijack 85, hidden spam 90) → RED 95. "Three truths" screenshots, HTML report, STIX bundle, CERT-In evidence pack (draft email, not sent), replay file and Postgres rows all produced.
 - Real sites: `kbpcoes.edu.in/amp/` (field research, hacked) → **RED** (injected spam live + 4 live spam pages in Google's index, e.g. `fee_structure.php` titled "Slot Gacor 4D…"). `iisc.ac.in` (clean) → **GREEN**, with the caveat that its firewall blocks the Googlebot view.
 - Models: Groq gpt-oss-20b/120b and Gemini 3.5 Flash answer; OpenRouter fallbacks are NVIDIA Nemotron free models (Gemma free was rate-limited upstream).
@@ -20,14 +47,14 @@
 
 | Phase | Built | Not built yet |
 |---|---|---|
-| 1 Foundation | Repo, `Finding` contract, orchestrator (LangGraph), WebSocket stream, replay, Supabase schema, live desktops + lab, CI (green on GitHub), Chameleon | `docker compose` not run (no compose plugin on this PC; needs a download — ask the user) |
+| 1 Foundation | Repo, `Finding` contract, orchestrator (LangGraph), WebSocket stream, replay, Supabase schema, live desktops + lab, CI (green on GitHub), Chameleon, **cloud deploy (Azure + Vercel)** | — |
 | 2 Core agents + screens | Hunter, Librarian, Locksmith, Translator (EN + Telugu, HTML; PDF in the Docker image only), Hunt / Scan / Theatre / Three truths / Verdict / Watchlist / Replay pages, **agent graph (React Flow)**, **India map (MapLibre)** (basic UI) | Custom UI (user will send); Motion animations. **Map basemap must be replaced** before public use: the MapLibre demo tiles do not show India's official boundaries |
 | 3 Proof | Evals (19 items) + runner; live Chameleon eval (19 sites): **precision 1.0, recall 1.0, 0 false alarms**, 3 unreachable sites reported as retry-later (first run had 3 false alarms: UIDAI, Digital India, RBI — fixed); live hunt; **3 real sites confirmed** (see below); evidence packs + CERT-In drafts | Reporting to CERT-In (user decides and sends); larger labelled set |
 | 4 Advanced | Twin Hunter, Campaign Analyst, classifier pipeline, **Victim Simulator** (LLM-guided phone visitor, safe actions only), **multi-region scanner + fetch worker** (`infra/fetch-worker`) | Fetch workers deployed in other regions (needs cloud VMs: ask the user); classifier ONNX export **paused** (user: no local models — confirm whether the small scikit-learn classifier should stay) |
 | 5 Platform | MCP server, STIX 2.1, Telegram alerts + **Telegram link-check bot** (needs `TELEGRAM_BOT_TOKEN`), watchlist re-check scheduler, **citizen link check** (`/check` page + `POST /api/check`, SSRF-guarded, rate-limited), **public health page** (`/health`, groups < 3 sites withheld), **Chrome extension** (`extensions/chrome`, MV3), **Go fetcher** (`kavach-fastfetch` running on the laptop, 16 MB image) | Temporal (asyncio scheduler for now); Safe Browsing (needs `GOOGLE_SAFE_BROWSING_API_KEY`). **Dropped:** data-sovereignty vLLM (user rule: no local models) |
 | 6 Users | — | — |
 
-**Confirmed compromised official sites (found and verified by Kavach, 10 Dec 2026; not reported — the user decides):**
+**Confirmed compromised official sites: about 27 by 13 Dec 2026 (none reported; the user decides).** The Evidence page on the dashboard is the full, current list. Besides the three below, they include `www04.iima.ac.in` (cloaking, phones sent to `k777.cool`), `www.pupexamination.ac.in` and `library.kohinoor.edu.in` / `uniteduniversity.edu.in` (all three send phones to the same `rs9uniors.com` casino network), `anits.org`, `iucte.riemysore.ac.in`, `atri.edu.in`, `klegibnpn.edu.in`, `srcas.ac.in`, `scid.ac.in`, `stc.ac.in` and `manuu.ac.in`. The first three confirmed (10 Dec):
 
 | Site | Evidence | Scan id |
 |---|---|---|
@@ -37,15 +64,15 @@
 
 Evidence packs (HTML report, screenshots, findings JSON, draft CERT-In email) are under `data/reports/<scan id>/` (git-ignored, local only).
 
-**How to run:** see `README.md`. Short version: `bash scripts/tunnel.sh`, then start `api` (port **8001**) and `web` (port 3000) from `.claude/launch.json`, or use the CLI (`scripts/py -m apps.api.kavach_api.cli scan <target>`).
+**How to run locally (optional now):** see `README.md`. Short version: `bash scripts/tunnel.sh`, then start `api` (port **8001**) and `web` (port 3000) from `.claude/launch.json`, or use the CLI (`scripts/py -m apps.api.kavach_api.cli scan <target>`).
 
 ---
 
 ## 1. How to start the next session
 
-1. Turn on the friend's laptop (`mokshith-pc`), log in, and open **Docker Desktop**. Start `kavach-desktop1`, `kavach-lab` and `kavach-redis` if they aren't running (`docker start kavach-desktop1 kavach-lab kavach-redis`).
-2. Open a new Claude Code session in `C:\Users\Master Dragoo\Pictures\Kavach-AlphaOmega`.
-3. Read §0 and `README.md`, then continue from the "Not built yet" column.
+1. Open a new Claude Code session in `C:\Users\Master Dragoo\Pictures\Kavach-AlphaOmega`.
+2. Read §0 and §6. Check whether the Azure VM is on (`az vm get-instance-view -n kavach-vm -g KAVACH-RG --query "instanceView.statuses[1].displayStatus"`); it switches itself off at 1:00 AM IST. Ask the user before starting it.
+3. Check the SerpAPI quota before any hunt or scan (free plan: 250 searches/month; a hunt uses about 8–10, a full scan about 2–4).
 
 **Working style requested by the user:** the main session acts as **planner**. Build work is split across **parallel Haiku agents** (`model: haiku`), each owning its own folders, following a shared interface contract (the `Finding` schema). Agents never touch `.env`, never run git, and never deploy. The main session handles secrets, integration and review.
 
@@ -58,15 +85,15 @@ Evidence packs (HTML report, screenshots, findings JSON, draft CERT-In email) ar
 | Service | Detail | Status |
 |---|---|---|
 | **Supabase** | Project `Kavach-AO`, ref `wxphanstjyqeoefuvjri`, region ap-south-1 (Mumbai), Postgres + pgvector available | ✅ URL, publishable key, secret key and `DATABASE_URL` in `.env`, all tested |
-| Supabase DB login | Dedicated role `kavach_app` (BYPASSRLS, full rights on schema `public`) through the session pooler `aws-0-ap-south-1.pooler.supabase.com:5432` | ✅ Tested. **No tables yet**; apply migrations through the Supabase MCP. |
-| **GitHub** | Private repo `P-Dinesh-dev/Kavach-AO`, `origin` set, branch `main` | ✅ `gh` logged in. **Nothing committed yet.** |
-| **Azure** | Subscription **Azure for Students** (id `8c47b670-8129-4afc-964e-0e74085d8e1c`), $100 credit, hard spending limit with no card | ✅ CLI logged in. **No resources created.** |
+| Supabase DB login | Dedicated role `kavach_app` (BYPASSRLS, full rights on schema `public`) through the session pooler `aws-0-ap-south-1.pooler.supabase.com:5432` | ✅ Tested. Migrations applied through the Supabase MCP. |
+| **GitHub** | Private repo `P-Dinesh-dev/Kavach-AO`, `origin` set, branch `main` | ✅ Pushed and CI green (push only with the user's OK). |
+| **Azure** | Subscription **Azure for Students** (id `8c47b670-8129-4afc-964e-0e74085d8e1c`), $100 credit, hard spending limit with no card | ✅ VM `kavach-vm` running Kavach (see §0). Credit balance not checked since 12 Dec. |
 | **Groq** | Main model provider | ✅ key tested (11 models) |
 | **Google Gemini** | Backup models (free Flash tier; public data only) | ✅ key tested (50 models) |
 | **OpenRouter** | Third fallback, free tier (50 requests/day) | ✅ key tested. $10 credit **not bought**; buy only when limits are actually hit. |
 | **Langfuse** | Tracing and evals, **Langfuse Cloud (EU)** at `https://cloud.langfuse.com` | ✅ keys tested (project "My Project") |
-| **SerpAPI** | Google results for Hunter | ✅ key tested (Free Plan, 250 searches/month) |
-| **Vercel** | Frontend host in the plan | ⏸ **Paused. Do not run Vercel until the user says.** |
+| **SerpAPI** | Google results for Hunter | ✅ key tested (Free Plan, 250 searches/month). **About 66 left for December as of 13 Dec.** |
+| **Vercel** | Dashboard host | ✅ Live at `kavach-ao.vercel.app` since 12 Dec (user-approved). |
 
 ### `.env` keys
 
@@ -90,7 +117,7 @@ Evidence packs (HTML report, screenshots, findings JSON, draft CERT-In email) ar
 | WSL2 | Ubuntu installed |
 | Disk | **14.7 GB free on C:** (only drive), after clearing caches. Keep heavy work on the friend's laptop. |
 
-### Remote Docker machine (friend's laptop)
+### Remote Docker machine (friend's laptop): no longer used since the Azure move
 
 | Item | Value |
 |---|---|
@@ -109,8 +136,8 @@ The core is unchanged: 5 agents (Hunter, Chameleon, Librarian, Locksmith, Transl
 
 | Plan said | Now | Why |
 |---|---|---|
-| "Docker host" for the backend | **Azure VM**, probably **B2ms** (2 vCPU, 8 GB, Central India) | User has $100 Azure for Students credit. GCP and AWS were tried and dropped. |
-| Docker Compose on the dev machine | **No Docker on the user's PC.** Development runs natively; **Docker runs on the friend's laptop** over Tailscale + SSH | Not enough disk on the user's PC |
+| "Docker host" for the backend | **Azure VM `kavach-vm`, B2as_v2** (Central India), Docker Compose | User has $100 Azure for Students credit. GCP and AWS were tried and dropped. |
+| Docker Compose on the dev machine | **No Docker on the user's PC.** Development runs natively; Docker ran on the friend's laptop until 12 Dec and now runs on Azure | Not enough disk on the user's PC |
 | Langfuse **self-hosted** | **Langfuse Cloud (EU)** for now | Free, nothing to run. It can move to the Azure VM later to follow the data rule more strictly. |
 | Brave + SerpAPI | **SerpAPI only** for now | Brave needs a card |
 | Python 3.15 | Same, installed through uv | Not on the PC yet |
@@ -183,23 +210,73 @@ Manual run of the Hunter → Chameleon pipeline, 6–8 Dec 2026:
 
 ---
 
-## 6. Still open
+## 6. Still open (full list, 13 Dec 2026)
 
-| Item | Owner | Blocks Phase 1? |
-|---|---|---|
-| Push to GitHub (commits are local only) | User's OK | No |
-| Avast exception for the project folder (optional) | User | No |
-| Brave, Sarvam, Telegram, Safe Browsing, paid model keys | User, later | No |
-| Create the Azure VM (B2ms), with the user's OK and a cost quote | Build session, late in Phase 1 | No |
-| Delete the unused GCP project `kavach-ao` (unbilled) | User, optional | No |
-| Vercel | Paused until the user says | No |
+Suggested order: **map basemap** (blocks going public) → **search-quota plan** → **Telegram alerts + weekly re-checks** → the rest.
+
+### Detection
+
+| # | Item | Owner | Notes |
+|---|---|---|---|
+| 1 | **15 new suspects from the 13 Dec hunt not checked live** | Needs quota | Including `cpc.parivesh.nic.in`, betting-named subdomains of `live.icds.gov.in` and `gam.mahaonline.gov.in`, `library.daic.gov.in`, `dsttec.uohyd.ac.in`, `previous.csvtu.ac.in`. They show on Evidence as "SUSPECT · not scanned yet". The user chose to save quota. |
+| 2 | Only the top 3 suspects of a hunt get a live check | Build | The rest wait for a manual scan. |
+| 3 | Sites that block fake Googlebots (e.g. `hazidesaratcollege.ac.in`) hide Google-only spam from us | Known limit | We rely on Google's own snippets and titles for these. |
+| 4 | The certificate-log step (crt.sh) is slow: one domain at a time, ~2 min on 13 Dec | Build | Run the lookups in parallel with an overall time limit. |
+| 5 | Locksmith runs out of time on sites with many subdomains (4 of 19 on pupexamination) | Build | Honest `retry_later` today; could be faster. |
+| 6 | Bigger labelled test set (Phase 3) | Build | 19 sites today; more makes the accuracy claim stronger. |
+| 7 | Keep or drop the small scikit-learn classifier (Phase 4) | **User decides** | Paused under the "no local models" rule. |
+
+### Cost and limits
+
+| # | Item | Owner | Notes |
+|---|---|---|---|
+| 8 | **SerpAPI quota** is the main bottleneck (about 66 of 250 left for December) | **User decides** | Options: Brave key (needs a card, $5 prepaid), a paid SerpAPI plan, or fewer searches per hunt. |
+| 9 | Azure credit balance | Check | $100 student credit; VM bills ~$0.09/hour while on; auto-shutdown 1:00 AM IST. |
+| 10 | Fetch workers in other regions (Phase 4) | User's OK + cost quote | Needs more VMs. |
+
+### Platform (Phase 5)
+
+| # | Item | Owner | Notes |
+|---|---|---|---|
+| 11 | Weekly watchlist re-checks are **off** in the cloud | User's OK | Built; turn on with `KAVACH_SCHEDULER=1` in `/opt/kavach/.env`. Each re-check uses searches, so weekly rather than daily. |
+| 12 | Telegram alerts + link-check bot | User | Needs `TELEGRAM_BOT_TOKEN`. |
+| 13 | Safe Browsing for the citizen link check | User | Needs `GOOGLE_SAFE_BROWSING_API_KEY`. |
+| 14 | Temporal (durable jobs) | Build | Not started; an asyncio scheduler is used for now. |
+| 15 | The dashboard home page does not refresh while a hunt or scan runs | Build | Users miss running hunts until they reload. |
+| 16 | Chrome extension not published to the Chrome Web Store | User | Built in `extensions/chrome`. |
+| 17 | Sarvam key for Telugu | User, optional | Telugu reports work through the LLM today. |
+
+### Before going public
+
+| # | Item | Owner | Notes |
+|---|---|---|---|
+| 18 | **⚠️ Replace the map basemap** | Build | The MapLibre demo tiles do not show India's official boundaries; a legal problem for a public Indian site. |
+| 19 | Custom UI design + Motion animations (Phase 2) | User sends the design | — |
+| 20 | **Phase 6: user accounts** | Build | Today there is one shared access key; real users and organisations need logins. |
+
+### Reporting and impact
+
+| # | Item | Owner | Notes |
+|---|---|---|---|
+| 21 | **CERT-In reports** for ~27 confirmed sites | **User decides and sends** | Evidence packs and draft emails are ready (Evidence page → "Evidence pack"). Nothing has been sent. Reporting route: incident@cert-in.org.in. |
+| 22 | Cleanup guides for site owners + re-check after a fix | Build | Proposed, not built. |
+
+### Housekeeping
+
+| # | Item | Owner | Notes |
+|---|---|---|---|
+| 23 | Finished container `anits-crawl` still on the VM | **Ask before deleting** | Its log is `~/jobs/anits_crawl.log`. |
+| 24 | Avast exception for the project folder | User, optional | Would remove the `scripts/py` workaround. |
+| 25 | Delete the unused GCP project `kavach-ao` (unbilled) | User, optional | — |
 
 ---
 
 ## 7. Memory notes for future sessions
 
 Saved in `C:\Users\Master Dragoo\.claude\projects\C--Users-Master-Dragoo-Pictures-Kavach-AlphaOmega\memory\`:
-- `kavach-setup.md`: the infrastructure state above
+- `kavach-setup.md`: the infrastructure state
 - `avast-tls.md`: the TLS fix and the deletion rule
 - `parallel-haiku-agents.md`: the planner + parallel Haiku working style
-- `no-vercel.md`: Vercel paused until the user says
+- `no-vercel.md`: the Vercel dashboard is live (user-approved 12 Dec)
+- `no-delete-without-asking.md`: strict rule, inspect and ask before deleting anything
+- `no-local-models.md`: hosted LLMs only
