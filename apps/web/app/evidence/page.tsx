@@ -3,14 +3,14 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { errorMessage, evidenceUrl, getScan, getWatchlist, listScans, reportUrl } from "@/lib/api";
-import { buildEvidence, hostOf, type SiteEvidence, type SpamUrl, type UrlStatus } from "@/lib/evidence";
+import { buildEvidence, siteKey, type SiteEvidence, type SpamUrl, type UrlStatus } from "@/lib/evidence";
 import type { ScanDetail } from "@/lib/types";
 
 const STATUS_STYLE: Record<UrlStatus, { label: string; cls: string }> = {
   confirmed: { label: "Confirmed live", cls: "bg-red-100 text-red-800" },
   indexed_live: { label: "Indexed, live", cls: "bg-orange-100 text-orange-800" },
   indexed: { label: "Indexed, gone", cls: "bg-slate-100 text-slate-600" },
-  suspect: { label: "Suspect (search)", cls: "bg-amber-100 text-amber-800" },
+  suspect: { label: "Suspect (not checked live yet)", cls: "bg-amber-100 text-amber-800" },
 };
 
 function shotLabel(path: string): string {
@@ -127,6 +127,12 @@ function SiteCard({ site }: { site: SiteEvidence }) {
           .join(", ") || "none"}
         {site.scanIds.length > 0 && ` · ${site.scanIds.length} scan${site.scanIds.length === 1 ? "" : "s"}`}
       </p>
+      {site.subdomains.length > 1 && (
+        <p className="text-xs text-slate-600">
+          Spread over {site.subdomains.length} sites of {site.host}:{" "}
+          {site.subdomains.map((d) => `${d.host} (${d.urls})`).join(", ")}
+        </p>
+      )}
 
       {site.latestScanId && (
         <div className="flex flex-wrap gap-3 text-sm">
@@ -185,7 +191,7 @@ export default function EvidencePage() {
         const details = await Promise.all(list.map((s) => getScan(s.id).catch(() => null)));
         if (!alive) return;
         setScans(details.filter((d): d is ScanDetail => d !== null).map(flatten));
-        setWatch(new Set(wl.map((w) => hostOf(w.domain))));
+        setWatch(new Set(wl.map((w) => siteKey(w.domain))));
       } catch (err) {
         if (alive) setError(errorMessage(err));
       } finally {

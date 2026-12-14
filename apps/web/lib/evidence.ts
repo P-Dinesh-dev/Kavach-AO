@@ -31,9 +31,12 @@ export interface SiteEvidence {
   // A live check saw the site serve spam to Google or to phones from Google, but not to normal visitors.
   // Opening its links in an ordinary browser then shows a 404 or the normal site.
   hidesFromVisitors: boolean;
+  // Hosts of this site that have spam links, e.g. telangana.gov.in groups tslsa.telangana.gov.in and others.
+  subdomains: { host: string; urls: number }[];
 }
 
 const RANK: Record<UrlStatus, number> = { confirmed: 3, indexed_live: 2, indexed: 1, suspect: 0 };
+const LEVEL_RANK: Record<string, number> = { suspect: 0, unknown: 1, green: 2, amber: 3, red: 4 };
 
 const KIND_TEXT: Record<string, string> = {
   cloaking: "Google is shown spam that visitors do not see",
@@ -50,6 +53,26 @@ export function hostOf(raw: string): string {
     host = raw.toLowerCase();
   }
   return host.replace(/^www\./, "");
+}
+
+const OFFICIAL_SUFFIXES = ["gov.in", "nic.in", "ac.in", "edu.in", "res.in"];
+
+/**
+ * The site a host belongs to, so one organisation's subdomains share one card:
+ * tslsa.telangana.gov.in and www.telangana.gov.in both give telangana.gov.in; www04.iima.ac.in gives iima.ac.in.
+ * State NIC and state gov.in portals (x.ap.nic.in, x.ap.gov.in) host many separate departments, so those keep
+ * the department level: apmsidc.ap.nic.in stays apmsidc.ap.nic.in. Other hosts only lose a leading "www.".
+ */
+export function siteKey(raw: string): string {
+  const host = hostOf(raw);
+  const suffix = OFFICIAL_SUFFIXES.find((s) => host === s || host.endsWith(`.${s}`));
+  if (!suffix) return host;
+  const labels = host.split(".");
+  const keep = suffix.split(".").length + 1; // organisation + suffix
+  if (labels.length <= keep) return host;
+  const org = labels[labels.length - keep];
+  const statePortal = org.length === 2 && (suffix === "nic.in" || suffix === "gov.in");
+  return labels.slice(-(statePortal ? keep + 1 : keep)).join(".");
 }
 
 export function isLabHost(host: string): boolean {
@@ -114,20 +137,32 @@ export function viewsOf(f: Finding): string[] | null {
 function urlsOf(f: Finding, scanId: string): SpamUrl[] {
   const out: SpamUrl[] = [];
   const url = str(f.url);
-  if (f.agent === "hunter" && f.kind === "suspect_url" && url) {
+  if (f.kind === "suspect_url" && url) {
     const reasons = Array.isArray(f.data.reasons) ? (f.data.reasons as unknown[]).filter((r) => typeof r === "string") : [];
+    const why = reasons.length ? ": " + reasons[0] : "";
+    const where =
+      f.agent === "sweeper"
+        ? "Listed in the site's own sitemap"
+        : f.agent === "hunter"
+          ? `Found in Google search (${str(f.data.query) ?? "hunt"})`
+          : "Flagged as suspicious";
+    out.push({ url, host: hostOf(url), status: "suspect", what: `${where}${why}`, scanId, title: null, views: null });
+  }
+  if ((f.agent === "chameleon" || f.agent === "victim_sim") && url && KIND_TEXT[f.kind]) {
+    out.push({ url, host: hostOf(url), status: "confirmed", what: KIND_TEXT[f.kind], scanId, title: null, views: viewsOf(f) });
+  }
+  if (f.agent === "locksmith" && f.kind === "injected_spam" && url) {
+    // Locksmith read the live page and found the gambling text in it.
+    const terms = Array.isArray(f.data.terms) ? (f.data.terms as unknown[]).filter((x) => typeof x === "string") : [];
     out.push({
       url,
       host: hostOf(url),
-      status: "suspect",
-      what: `Found in Google search (${str(f.data.query) ?? "hunt"})${reasons.length ? ": " + reasons[0] : ""}`,
+      status: "confirmed",
+      what: `Gambling text planted in the page${terms.length ? ` (${terms.slice(0, 4).join(", ")})` : ""}`,
       scanId,
       title: null,
       views: null,
     });
-  }
-  if (f.agent === "chameleon" && url && KIND_TEXT[f.kind]) {
-    out.push({ url, host: hostOf(url), status: "confirmed", what: KIND_TEXT[f.kind], scanId, title: null, views: viewsOf(f) });
   }
   if (f.agent === "librarian" && Array.isArray(f.data.pages)) {
     for (const p of f.data.pages as unknown[]) {
@@ -181,35 +216,54 @@ export function buildEvidence(scans: ScanDetail[], watchlist: Set<string>): Site
         screenshots: [],
         lab: isLabHost(host),
         hidesFromVisitors: false,
+        subdomains: [],
       };
       sites.set(host, s);
     }
     return s;
   };
 
-  // Newest first, so the first finished scan seen for a host is its latest.
+  // Newest first, so the first finished scan seen for a host is its latest. A site groups several hosts;
+  // it shows the worst of their latest results, and links to the newest scan of any of them.
   const ordered = [...scans].sort((a, b) => Date.parse(b.started ?? "") - Date.parse(a.started ?? ""));
+  const hostLatest = new Set<string>();
+  // URLs a live Chameleon check found clean: their "suspect" entries are cleared false alarms, not evidence.
+  const checkedClean = new Set<string>();
+  for (const scan of scans) {
+    for (const f of scan.findings ?? []) {
+      const u = str(f.url);
+      if (f.agent === "chameleon" && f.kind === "clean" && u) checkedClean.add(u);
+    }
+  }
+  const worse = (a: number | null, b: number | null) => (b ?? -1) > (a ?? -1);
   for (const scan of ordered) {
-    if (scan.kind !== "hunt") {
-      const s = site(hostOf(scan.target || scan.domain));
+    if (scan.kind !== "hunt" && scan.kind !== "sweep" && scan.kind !== "twins") {
+      const host = hostOf(scan.target || scan.domain);
+      const s = site(siteKey(host));
       s.scanIds.push(scan.id);
-      if (!s.latestScanId && scan.status === "done") {
-        s.latestScanId = scan.id;
-        s.level = scan.level ?? "unknown";
-        s.risk = scan.risk_score;
-        s.headline = scan.headline;
+      if (scan.status === "done" && !hostLatest.has(host)) {
+        hostLatest.add(host);
+        const first = !s.latestScanId;
+        if (first) s.latestScanId = scan.id;
+        const level = scan.level ?? "unknown";
+        if (first || LEVEL_RANK[level] > LEVEL_RANK[s.level] || (level === s.level && worse(s.risk, scan.risk_score))) {
+          s.level = level;
+          s.risk = scan.risk_score;
+          s.headline = scan.headline;
+        }
       }
     }
     for (const f of scan.findings ?? []) {
       for (const u of urlsOf(f, scan.id)) {
-        const s = site(u.host);
+        if (u.status === "suspect" && checkedClean.has(u.url)) continue;
+        const s = site(siteKey(u.host));
         s.urls.push(u);
         if (u.status === "confirmed") s.confirmed = true;
       }
       if (f.agent === "chameleon") {
-        const host = hostOf(str(f.url) ?? scan.target);
-        for (const p of screenshotsOf(f)) site(host).screenshots.push(p);
-        if (HIDING_KINDS.has(f.kind)) site(host).hidesFromVisitors = true;
+        const key = siteKey(str(f.url) ?? scan.target);
+        for (const p of screenshotsOf(f)) site(key).screenshots.push(p);
+        if (HIDING_KINDS.has(f.kind)) site(key).hidesFromVisitors = true;
       }
     }
   }
@@ -229,6 +283,11 @@ export function buildEvidence(scans: ScanDetail[], watchlist: Set<string>): Site
     }
     s.urls = [...best.values()].sort((a, b) => RANK[b.status] - RANK[a.status] || a.url.localeCompare(b.url));
     s.screenshots = [...new Set(s.screenshots)];
+    const perHost = new Map<string, number>();
+    for (const u of s.urls) perHost.set(u.host, (perHost.get(u.host) ?? 0) + 1);
+    s.subdomains = [...perHost.entries()]
+      .map(([host, urls]) => ({ host, urls }))
+      .sort((a, b) => b.urls - a.urls || a.host.localeCompare(b.host));
   }
 
   const weight = (s: SiteEvidence) =>
