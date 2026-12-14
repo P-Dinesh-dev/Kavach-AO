@@ -23,6 +23,51 @@ The friend's laptop (`mokshith-pc`) is **no longer needed**; everything runs on 
 
 **Running work on the VM:** one-off scripts go into `~/jobs/`, are copied into `kavach-api-1` with `docker cp`, and run with `docker exec -w /app`. Mint an API token inside the container with `Auth(settings.kavach_access_key, settings.kavach_secret).issue("session", seconds)`; never type the access key anywhere. Long jobs run in their own container (`docker run -d --network kavach_default --env-file /opt/kavach/.env ... kavach-api`) so a deploy does not kill them.
 
+### 14 Dec live tests (cloud), fixes and results
+
+Everything from the 13 and 14 Dec rounds was tested on the cloud against real sites. Search quota used: ~11 (one re-scan,
+one 8-search hunt). Test runs show in the scan history as "test run".
+
+**Passed:**
+- Sitemap sweep: two runs (auto-picked sites; the 18 watchlist sites). Reads sitemaps, flags, confirms with Chameleon, saves.
+- Hunt with 6 live checks; crt.sh step 45 s (was 2 min 16 s), skipped 2 slow domains and said so.
+- Re-check now (full scan of pupexamination: red 80 in 2 min 53 s); Victim Simulator ran in it (clean).
+- Watchlist: mark reported, undo, owner DNS token + check, 404 for unknown sites (srcas.ac.in restored afterwards; test token cleared).
+- Twin Hunter from the API; memory written by real scans; Chameleon's "Memory: …" step; per-scan cost (re-scan ₹0.21,
+  twins ₹0.15, sweep ₹0.03, all calls priced); Langfuse receives traces (use `/api/public/v2/observations`; the v1
+  observations/traces endpoints return 410); home auto-refresh; Campaign Analyst DB sync (no permission error).
+
+**Fixed during testing (all deployed):**
+- URL spam words straddled separators ("celebration**s-at-ta**nk" read as "satta", "gi**ga-cor**ridor" as "gacor"):
+  false alarms on telangana.gov.in. Words now match inside one URL token or as whole tokens (`tools/scoring.py`;
+  also used by the Hunter). The 4 false-alarm rows this created were deleted (findings 371-374, see below).
+- Memory recall cut-off 0.78 found nothing; same-network pages score 0.60-0.70. Chameleon now uses 0.6
+  (`RECALL_MIN_SCORE`); memory only adds prompt context, never changes rule decisions.
+- Memory text had a double full stop.
+- Evidence page: one card per site (subdomains grouped: telangana.gov.in = 22 links on 11 sites; state NIC/gov.in
+  portals keep the department level), and links from every agent (Locksmith's 22 planted-text pages, sitemap suspects,
+  Victim Simulator) — 331 links on 60 sites. Suspects a live check found clean are left off.
+
+**Results worth knowing:**
+- The 14 Dec hunt confirmed 6 new hacked research/university sites: sdp.niist.res.in (CSIR-NIIST), nclsdp.ncl.res.in and
+  caf.ncl.res.in (CSIR-NCL), hrms.iuac.res.in (IUAC), www.datatools.sjri.res.in (SJRI), www.svvu.edu.in (SVVU). The
+  rs9 casino network now spans 11 official sites; a second network (`ltyx44.com`) has 2. These 6 got no follow-up full
+  scans (switched off to save quota; ~3 searches each if wanted).
+- Twin Hunter found **`uidaiportal.com`**, a likely Aadhaar phishing look-alike of uidai.gov.in (asks for Aadhaar number
+  and OTP). Not visited. A candidate for CERT-In; the user decides.
+
+**Deleted on 14 Dec (user informed):** findings 371, 372, 373, 374 from test sweep `51b99135-44fe-4394-b2c9-a674d01f268f`
+(agent sweeper, kind suspect_url, severity 50): four telangana.gov.in press-release/video pages about the CM (Ambedkar
+birth anniversary at Tank Bund, April 2026; Amara Raja giga corridor, July 2026) flagged only because of the separator bug.
+
+**Still untested / known limits:**
+- PII guard masking inside a real scan (no personal details reached a model in these runs; works via API and tests).
+- A green re-check clearing a site (needs a site that was actually cleaned).
+- The logged-in dashboard on Vercel (user must log in and click through the new pages).
+- Locksmith still cut off 8 of 19 subdomains on pupexamination (honest retry_later); the 2 s per-site gap is the limit.
+- The Campaign Analyst's `spam_pages` table is never filled, so its DB sync writes 0 campaigns (the Campaigns page does
+  not depend on it).
+
 ### 14 Dec build round (deployed to Azure and Vercel)
 
 - **758 offline tests pass**; ruff and mypy clean.
@@ -258,7 +303,7 @@ Items 26–37 were found on 13 Dec by checking the original plan (`Kavach Softwa
 | 2 | ~~Only the top 3 suspects of a hunt get a live check~~ | Done 13 Dec | Now 6 (`KAVACH_HUNT_CONFIRM_LIMIT`); the rest still wait for a manual scan. |
 | 3 | Sites that block fake Googlebots (e.g. `hazidesaratcollege.ac.in`) hide Google-only spam from us | Known limit | We rely on Google's own snippets and titles for these. |
 | 4 | ~~The certificate-log step (crt.sh) is slow~~ | Done 13 Dec | 4 at a time, 45 s budget for the whole step. |
-| 5 | Locksmith runs out of time on sites with many subdomains (4 of 19 on pupexamination) | Improved 13 Dec | Repeat reads removed, betting-named subdomains first. Main limit left: the deliberate 2 s gap between requests to one site. |
+| 5 | Locksmith runs out of time on sites with many subdomains | Improved 13 Dec, still open | Repeat reads removed, betting-named subdomains first, but the 14 Dec re-scan still cut off 8 of 19 on pupexamination. Main limit: the deliberate 2 s gap per site. Options: a bigger time limit for big sites, or check only the most suspicious subdomains. |
 | 6 | Bigger labelled test set (Phase 3) | Build | 19 sites today; more makes the accuracy claim stronger. |
 | 7 | Keep or drop the small scikit-learn classifier (Phase 4) | **User decides** | Paused under the "no local models" rule. |
 | 27 | ~~Free sitemap/robots sweep~~ | Done 13 Dec | The plan's proactive source: take `.gov.in` / `.nic.in` / `.ac.in` / `.edu.in` domains from public directories and read their sitemaps for spam paths. Uses **no SerpAPI quota**. Today sweeps run only on domains we already found. |
@@ -302,7 +347,7 @@ Items 26–37 were found on 13 Dec by checking the original plan (`Kavach Softwa
 
 | # | Item | Owner | Notes |
 |---|---|---|---|
-| 21 | **CERT-In reports** for ~27 confirmed sites | **User decides and sends** | Evidence packs and draft emails are ready (Evidence page → "Evidence pack"). Nothing has been sent. Reporting route: incident@cert-in.org.in. |
+| 21 | **CERT-In reports** for ~33 confirmed sites (+ `uidaiportal.com` phishing) | **User decides and sends** | Evidence packs and draft emails are ready (Evidence page → "Evidence pack"). Nothing has been sent. Reporting route: incident@cert-in.org.in. |
 | 22 | ~~Cleanup guides + re-check after a fix~~ | Done 13 Dec | `/guide`; "Re-check now" on the watchlist; a green re-check clears the site. |
 | 34 | ~~No way to mark a site as reported~~ | Done 13 Dec | `reported_to_certin` is always empty (`store.py` writes None). Needs a "Mark as reported" action once the user sends reports. |
 
