@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from tools.scoring import SPAM_TERMS, is_official, spam_terms, suspicion_score, url_score
 
 
@@ -134,3 +136,23 @@ def test_context_terms_count_when_gambling_is_present():
     from tools.scoring import page_spam_terms
 
     assert set(page_spam_terms("Teen Patti real money APK bonus")) >= {"teen patti", "real money", "apk"}
+
+
+@pytest.mark.parametrize("path", [
+    "/gallery/2024/10/bathukamma-celebrations-at-tank-bund/",  # "...s-at-ta..." is not "satta"
+    "/news/amara-raja-giga-corridor-divitipall/",  # "...ga-cor..." is not "gacor"
+])
+def test_url_words_never_straddle_separators(path: str) -> None:
+    # Real false alarms from telangana.gov.in's sitemap (14 Dec 2026).
+    assert url_score(path).score == 0
+
+
+@pytest.mark.parametrize("path", [
+    "/install/best-online-satta-matka-sites-1.html",
+    "/update-satta-matka-r",
+    "/lottery/Aviator-Hack-Apk-Daman.html",
+    "/slotgacor-maxwin/",
+    "/teen-patti-real-cash/",
+])
+def test_real_spam_paths_still_score(path: str) -> None:
+    assert url_score(path).score >= 50

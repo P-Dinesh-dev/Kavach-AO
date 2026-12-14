@@ -226,7 +226,7 @@ def _spam_memory_text(f: Finding, host: str) -> str:
     """Short plain summary of one confirmed spam finding: summary, Googlebot title, spam terms, redirect host."""
     profiles: dict[str, Any] = _as_dict((f.data or {}).get("profiles"))
     views: dict[str, dict[str, Any]] = {k: _as_dict(v) for k, v in profiles.items()}
-    parts = [f.summary or f.kind]
+    parts = [(f.summary or f.kind).rstrip(". ")]
     title = str(views.get("googlebot", {}).get("title") or "").strip()
     if title:
         parts.append(f"Googlebot title: {title[:120]}")

@@ -132,12 +132,15 @@ def _url_parts(url: str) -> tuple[list[str], bool, bool]:
     if not raw:
         return [], False, False
     tokens = [t for t in re.split(r"[^a-z0-9]+", raw) if t]
-    compact = "".join(tokens)
+    # Whole runs of up to 3 neighbouring tokens ("teen-patti" -> "teenpatti"). A term must never straddle a
+    # separator: "celebrations-at-tank" must not read as "satta", nor "giga-corridor" as "gacor".
+    runs = {"".join(tokens[i:j]) for i in range(len(tokens)) for j in range(i + 1, min(i + 3, len(tokens)) + 1)}
     terms: list[str] = []
     for term in SPAM_TERMS:
         key = _compact(term)
         if len(key) >= 5:
-            if key in compact:
+            # Inside one token (spam slugs glue words: "sattamatka", "slotgacor") or exactly a run of tokens.
+            if key in runs or any(key in token for token in tokens):
                 terms.append(term)
         elif key in tokens:
             terms.append(term)
