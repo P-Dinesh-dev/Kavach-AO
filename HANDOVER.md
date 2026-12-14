@@ -23,7 +23,27 @@ The friend's laptop (`mokshith-pc`) is **no longer needed**; everything runs on 
 
 **Running work on the VM:** one-off scripts go into `~/jobs/`, are copied into `kavach-api-1` with `docker cp`, and run with `docker exec -w /app`. Mint an API token inside the container with `Auth(settings.kavach_access_key, settings.kavach_secret).issue("session", seconds)`; never type the access key anywhere. Long jobs run in their own container (`docker run -d --network kavach_default --env-file /opt/kavach/.env ... kavach-api`) so a deploy does not kill them.
 
-### 13 Dec build round (deployed to Azure and Vercel)
+### 14 Dec build round (deployed to Azure and Vercel)
+
+- **758 offline tests pass**; ruff and mypy clean.
+- **PII guardrail in the model gateway** (`agents/core/pii.py`, wired into `agents/core/llm.py`): before any text reaches a
+  model, emails, Indian phone numbers, Aadhaar (Verhoeff-checked), PAN, payment cards (Luhn), UPI IDs and IFSC codes are
+  replaced with placeholders like `[PHONE_1]`; URLs are never changed (they are evidence). Answers are restored; logs, events
+  and Langfuse get counts only. Switches: `KAVACH_PII_GUARD`, `KAVACH_PII_RESTORE`. Demo box on the Usage page
+  (`POST /api/guard/redact`).
+- **Per-call cost tracking:** every model call is priced at list price (`litellm.model_cost`, overrides in
+  `config/model_prices.json`) and tied to its scan through `agents/core/context.py`. `GET /api/scans/{id}/cost` and a cost card
+  on each verdict page; 31-day totals in ₹ and $ on the Usage page (`KAVACH_USD_INR`, default 85). Free tiers bill nothing;
+  these are list prices.
+- **Long-term agent memory** (`agents/core/memory.py`, table `agent_memory` with pgvector, migration `0002`): confirmed spam
+  pages and every scan verdict are remembered; Chameleon recalls similar spam on other sites and the site's own history
+  before its AI verdict ("What Kavach remembers"). Memory page with search (`/memory`, `GET /api/memory`). Backfilled on
+  14 Dec from the existing confirmed findings: 52 memories on 25 sites.
+- **Database role fix:** `kavach_app` was granted USAGE on the `extensions` schema (needed for the vector type; the
+  Campaign Analyst's DB sync would also have failed without it). Recorded in migration `0002`.
+- **Azure SSH rule** `allow-ssh-admin` now allows `106.200.30.90/32` (the user's public IP changed on 14 Dec). If SSH times
+  out while HTTPS works, the IP changed again: update the rule (ask the user first).
+
 
 - **681 offline tests pass**; ruff clean; **mypy now blocks CI (0 errors)**; CI also builds the API image.
 - **Free sitemap sweep** (`agents/sweeper`, "Sweep sitemaps (free)" button on the home page, `POST /api/sweeps`): reads official sites' robots.txt and sitemaps for gambling-looking page paths, using **no SerpAPI quota**. It never opens the gambling pages it finds. Sites are picked from the Hunter frontier, then the domains table, then Common Crawl host lists, with a rotating cursor and a 7-day skip (`cache/sweeper/state.json`). Suspects go through the same Chameleon confirm and follow-up full scans as hunts.
