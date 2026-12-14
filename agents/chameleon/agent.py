@@ -9,17 +9,21 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any, cast
 from urllib.parse import unquote, urlparse
 
 from agents.core import BaseAgent, Emitter, Finding
 from tools.models import Profile
 
-from .prompts import CHAMELEON_SYSTEM, verdict_user_prompt
+from .prompts import CHAMELEON_SYSTEM, memory_block, verdict_user_prompt
 from .schemas import CloakingVerdict
+
+log = logging.getLogger("kavach.chameleon")
 
 PROFILE_ORDER = ("desktop", "googlebot", "mobile_google")
 LABELS = {"desktop": "Desktop", "googlebot": "Googlebot", "mobile_google": "Mobile-Google"}
@@ -348,7 +352,8 @@ class ChameleonAgent(BaseAgent):
 
         await self._browser_pass(url, views, emit)
 
-        ai = await self._ai_verdict(judge_payload(url, views, comparisons, soft), emit)
+        memory_text = await self._memory_context(host, views, emit)
+        ai = await self._ai_verdict(judge_payload(url, views, comparisons, soft), emit, memory_text)
         detected = detect_all(views, host, scoring.is_official, scoring.url_score)
         rules = rules_verdict(views, host, scoring.is_official, scoring.url_score)
         decision = decide(ai, rules)
@@ -407,12 +412,51 @@ class ChameleonAgent(BaseAgent):
             except Exception as e:  # keep the HTTP result for this view
                 await self.step(emit, f"{label} live view failed ({type(e).__name__}); keeping the HTTP result")
 
-    async def _ai_verdict(self, payload: str, emit: Emitter) -> CloakingVerdict | None:
+    async def _memory_context(self, host: str, views: dict[str, View], emit: Emitter) -> str:
+        """Earlier scans of this site and similar spam pages elsewhere, for the AI prompt only.
+        Silent when there is no memory or nothing relevant; any failure is logged and ignored."""
+        memory = self.ctx.extra.get("memory")
+        if memory is None:
+            return ""
+        try:
+            history = await memory.about(host, limit=5)
+            title = (views["googlebot"].title or views["desktop"].title or "").strip()
+            terms = sorted({t for v in views.values() for t in v.spam_terms})
+            query = " ".join([title, *terms]).strip()
+            similar = await memory.recall(query, kind="spam_page", exclude_subject=host, k=3) if query else []
+        except Exception as e:  # noqa: BLE001 - memory is optional context
+            log.warning("memory lookup skipped (%s)", type(e).__name__)
+            return ""
+        if not history and not similar:
+            return ""
+
+        def day(iso: str) -> str:
+            try:
+                return datetime.fromisoformat(iso).strftime("%d %b").lstrip("0")
+            except ValueError:
+                return "an earlier scan"
+
+        flagged = [m for m in history if m.kind == "spam_page" or "verdict red" in m.content]
+        parts: list[str] = []
+        if flagged:
+            parts.append(f"this site was flagged before on {day(flagged[0].last_seen)}")
+        elif history:
+            parts.append(f"Kavach checked this site before on {day(history[0].last_seen)}")
+        hosts = sorted({m.subject for m in similar})
+        if similar:
+            parts.append(f"{len(similar)} similar spam page(s) seen on other sites ({', '.join(hosts[:3])})")
+        await self.step(emit, "Memory: " + "; ".join(parts), similar=len(similar), history=len(history))
+        return memory_block(
+            [f"{day(m.last_seen)}: {m.content[:160]}" for m in history[:3]],
+            [f"{m.subject}: {m.content[:160]}" for m in similar],
+        )
+
+    async def _ai_verdict(self, payload: str, emit: Emitter, memory_text: str = "") -> CloakingVerdict | None:
         await self.step(emit, "Asking the AI judge whether the three views differ in a suspicious way")
         try:
             return await self.llm.judge(
                 CHAMELEON_SYSTEM,
-                verdict_user_prompt(payload),
+                verdict_user_prompt(payload, memory_text),
                 CloakingVerdict,
                 tier="strong",
                 purpose="chameleon verdict",

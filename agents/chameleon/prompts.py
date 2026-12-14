@@ -25,5 +25,23 @@ Rules:
 """
 
 
-def verdict_user_prompt(payload_json: str) -> str:
-    return f"Visitor views for one URL (public page data as JSON):\n{payload_json}"
+MEMORY_CHAR_LIMIT = 600
+
+
+def verdict_user_prompt(payload_json: str, memory_text: str = "") -> str:
+    text = f"Visitor views for one URL (public page data as JSON):\n{payload_json}"
+    if memory_text:
+        text += f"\n\n{memory_text}"
+    return text
+
+
+def memory_block(history: list[str], similar: list[str]) -> str:
+    """The 'What Kavach remembers' section. Context only: the views decide, memory never does."""
+    lines = ["What Kavach remembers (notes from earlier scans; context only, the views above decide):"]
+    if history:
+        lines.append("This site:")
+        lines.extend(f"- {h}" for h in history)
+    if similar:
+        lines.append("Similar pages on other sites:")
+        lines.extend(f"- {s}" for s in similar)
+    return "\n".join(lines)[:MEMORY_CHAR_LIMIT]

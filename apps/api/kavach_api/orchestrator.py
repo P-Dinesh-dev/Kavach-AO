@@ -30,8 +30,10 @@ from urllib.parse import urlsplit
 from langgraph.graph import END, START, StateGraph
 
 from agents.core import AgentContext, Emitter, Finding, Verdict, run_with_limits
+from agents.core.context import scan_scope
 from agents.core.events import Sink
 from agents.core.llm import LLM
+from agents.core.memory import AgentMemory, NullMemory, open_memory
 from agents.core.settings import Settings, get_settings
 
 from . import alerts
@@ -201,6 +203,86 @@ async def _call_with_limits(
     return list(found)
 
 
+async def get_memory(ctx: AgentContext) -> AgentMemory:
+    """The long-term memory for this context, opened once and kept in ctx.extra. Never raises: NullMemory instead.
+    Opening is cheap (no connection yet), so it never slows API startup."""
+    try:
+        memory = ctx.extra.get("memory")
+        if memory is None:
+            llm = ctx.llm if ctx.llm is not None else LLM(ctx.settings)
+            memory = open_memory(ctx.settings, llm)
+            ctx.extra["memory"] = memory
+        return memory
+    except Exception:  # noqa: BLE001 - memory is optional; a scan never depends on it
+        log.warning("memory unavailable; continuing without it")
+        return NullMemory()
+
+
+def _as_dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _spam_memory_text(f: Finding, host: str) -> str:
+    """Short plain summary of one confirmed spam finding: summary, Googlebot title, spam terms, redirect host."""
+    profiles: dict[str, Any] = _as_dict((f.data or {}).get("profiles"))
+    views: dict[str, dict[str, Any]] = {k: _as_dict(v) for k, v in profiles.items()}
+    parts = [f.summary or f.kind]
+    title = str(views.get("googlebot", {}).get("title") or "").strip()
+    if title:
+        parts.append(f"Googlebot title: {title[:120]}")
+    terms = sorted({str(t) for view in views.values() for t in (view.get("spam_terms") or [])})
+    if terms:
+        parts.append("Spam terms: " + ", ".join(terms[:10]))
+    for name in ("mobile_google", "googlebot", "desktop"):
+        final_host = _host(str(views.get(name, {}).get("final_url") or ""))
+        if final_host and final_host != host:
+            parts.append(f"Redirects to {final_host}")
+            break
+    return ". ".join(parts)
+
+
+async def _remember_confirmed(run: _Run, findings: list[Finding]) -> None:
+    """Confirmed spam findings go to long-term memory. Failures are logged and never fail the scan."""
+    confirmed = [f for f in findings if f.kind in CONFIRMED_KINDS]
+    if not confirmed:
+        return
+    from apps.api.kavach_api.campaigns import (
+        spam_hosts,  # lazy: the campaigns module loads the clustering stack
+    )
+
+    memory = await get_memory(run.ctx)
+    for f in confirmed:
+        host = _host(f.url)
+        if not host:
+            continue
+        try:
+            hosts = sorted(spam_hosts(f.model_dump(mode="json")))
+            await memory.remember(
+                "spam_page",
+                host,
+                _spam_memory_text(f, host),
+                agent=f.agent,
+                data={"url": f.url, "kind": f.kind, "scan_id": run.scan_id, "spam_hosts": hosts[:20]},
+            )
+        except Exception as e:  # noqa: BLE001 - memory is best effort
+            log.warning("could not remember a %s finding (%s)", f.kind, type(e).__name__)
+
+
+async def _remember_site_history(run: _Run, domain: str, verdict: Verdict) -> None:
+    try:
+        memory = await get_memory(run.ctx)
+        day = datetime.now(UTC).strftime("%Y-%m-%d")
+        await memory.remember(
+            "site_history",
+            domain,
+            f"{day}: verdict {verdict.level} ({verdict.risk_score}) — {verdict.headline}",
+            agent="orchestrator",
+            data={"scan_id": run.scan_id, "level": verdict.level, "risk_score": verdict.risk_score},
+        )
+    except Exception as e:  # noqa: BLE001 - memory is best effort
+        log.warning("could not remember site history (%s)", type(e).__name__)
+
+
 async def _persist(run: _Run, findings: list[Finding], emit: Emitter) -> None:
     if not findings:
         return
@@ -209,6 +291,7 @@ async def _persist(run: _Run, findings: list[Finding], emit: Emitter) -> None:
     except Exception as e:  # noqa: BLE001 - losing the DB write must not stop the scan
         log.exception("could not save findings")
         await emit.error(f"could not save {len(findings)} finding(s) ({type(e).__name__})")
+    await _remember_confirmed(run, findings)
 
 
 def _final_verdict(state: ScanState) -> Verdict:
@@ -358,6 +441,7 @@ def build_scan_graph(run: _Run) -> Any:
             await _mark_red(run, state["domain"], verdict, emit)
         elif verdict.level == "green":
             await _clear_on_recheck(run, state["domain"], emit)
+        await _remember_site_history(run, state["domain"], verdict)
         await emit.emit("verdict", verdict.headline, **verdict.model_dump(mode="json"))
         return {"verdict": verdict.model_dump(mode="json")}
 
@@ -534,6 +618,7 @@ async def _make_run(
 ) -> _Run:
     pool = ctx.extra.get("browser_pool")
     browser = await _live_browser(pool) if pool is not None else ctx.browser
+    await get_memory(ctx)  # seeds ctx.extra["memory"] so the agents (Chameleon) can read it; the dict is shared
     run = _Run(scan_id, store, list(sinks), replace(ctx, browser=browser), registry or default_registry)
     if browser is None:
         await run.emitter().step("No live desktop available: HTTP-only checks for this run")
@@ -544,7 +629,8 @@ async def _execute(run: _Run, graph: Any, state: dict[str, Any]) -> str:
     emit = run.emitter()
     await emit.status("running")
     try:
-        await graph.ainvoke(state)
+        with scan_scope(run.scan_id):  # agents and model calls inside see this scan id (costing, memory)
+            await graph.ainvoke(state)
         await emit.status("done")
     except Exception as e:  # noqa: BLE001 - a graph bug marks the scan failed; the API stays up
         log.exception("scan %s failed", run.scan_id)
@@ -641,6 +727,7 @@ async def run_sweep(
     domain_list = [d.strip().lower() for d in domains if d and d.strip()]
     label = f"sweep: {len(domain_list)} domains" if domain_list else "sweep: known official domains"
     sid = scan_id or await create_scan_row(store, target=label, domain="sweep", kind="sweep")
+    await get_memory(ctx)  # open before the copy below, so one memory instance serves the whole process
     if not domain_list:
         # Sites Kavach already knows go first; the sweeper adds Common Crawl hosts only when these run out.
         try:
