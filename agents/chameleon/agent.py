@@ -25,6 +25,10 @@ from .schemas import CloakingVerdict
 
 log = logging.getLogger("kavach.chameleon")
 
+# Similarity needed to mention a past spam page in the AI prompt. Measured on 14 Dec: pages from the same spam
+# network (rs9 casino, ltyx44) score 0.60-0.70 against each other by title and spam words, so 0.78 found nothing.
+# Memory only adds context to the prompt; it never changes the rule-based decision.
+RECALL_MIN_SCORE = 0.6
 PROFILE_ORDER = ("desktop", "googlebot", "mobile_google")
 LABELS = {"desktop": "Desktop", "googlebot": "Googlebot", "mobile_google": "Mobile-Google"}
 JUDGE_CHAR_LIMIT = 6000
@@ -423,7 +427,7 @@ class ChameleonAgent(BaseAgent):
             title = (views["googlebot"].title or views["desktop"].title or "").strip()
             terms = sorted({t for v in views.values() for t in v.spam_terms})
             query = " ".join([title, *terms]).strip()
-            similar = await memory.recall(query, kind="spam_page", exclude_subject=host, k=3) if query else []
+            similar = await memory.recall(query, kind="spam_page", exclude_subject=host, k=3, min_score=RECALL_MIN_SCORE) if query else []
         except Exception as e:  # noqa: BLE001 - memory is optional context
             log.warning("memory lookup skipped (%s)", type(e).__name__)
             return ""
