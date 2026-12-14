@@ -20,7 +20,7 @@ from agents.core.llm import LLM, LLMError
 from agents.core.settings import Settings
 from tools import search as search_tool
 from tools import usage as usage_mod
-from tools.usage import parse_model, rate_limit_headers, record, summary
+from tools.usage import model_price, parse_model, rate_limit_headers, record, scan_cost, summary
 
 SERP_URL = "https://serpapi.com/search.json"
 BRAVE_URL = "https://api.search.brave.com/res/v1/web/search"
@@ -139,7 +139,9 @@ def test_summary_windows_per_provider_and_model(tmp_path: Path) -> None:
     _write(tmp_path, old, [_row(old, "groq", model="openai/gpt-oss-20b", tin=100)])
 
     groq = summary(days=31, data_dir=tmp_path)["providers"]["groq"]
-    assert groq["today"] == {"requests": 3, "failures": 1, "tokens_in": 20, "tokens_out": 10}
+    assert groq["today"] == {
+        "requests": 3, "failures": 1, "tokens_in": 20, "tokens_out": 10, "cost_usd": 0.0, "pii_redactions": 0,
+    }
     assert groq["last_7_days"] == groq["today"]  # the old row is 10 days back
     month_extra = 1 if old >= today.replace(day=1) else 0
     assert groq["this_month"]["requests"] == 3 + month_extra
@@ -301,3 +303,82 @@ async def test_brave_failure_is_logged_with_rate_limit_headers(search_env: Path)
     assert len(rows) == 1
     assert rows[0]["provider"] == "brave" and rows[0]["ok"] is False
     assert rows[0]["rate_limit"] == {"x-ratelimit-limit": "1, 2000"}
+
+
+# --- list prices, cost and PII counts (round 14) ----------------------------------------------------
+
+
+def test_record_stores_cost_scan_and_pii_only_when_given(tmp_path: Path) -> None:
+    record("gemini", model="gemini-3.5-flash", kind="completion", cost_usd=0.0123, scan_id="scan-1",
+           pii_redactions=2, data_dir=tmp_path)
+    record("gemini", model="gemini-3.5-flash", kind="completion", data_dir=tmp_path)
+    first, second = _lines(tmp_path, _today())
+    assert first["cost_usd"] == 0.0123 and first["scan_id"] == "scan-1" and first["pii_redactions"] == 2
+    assert not {"cost_usd", "scan_id", "pii_redactions"} & set(second)
+
+
+def test_summary_adds_cost_and_pii_per_provider_model_and_totals(tmp_path: Path) -> None:
+    today = _today()
+    _write(tmp_path, today, [
+        {**_row(today, "groq", model="openai/gpt-oss-20b"), "cost_usd": 0.5, "pii_redactions": 1},
+        {**_row(today, "groq", model="openai/gpt-oss-20b"), "cost_usd": 0.25},
+        {**_row(today, "gemini", model="gemini-3.5-flash"), "cost_usd": 1.0, "pii_redactions": 3},
+    ])
+    out = summary(data_dir=tmp_path)
+    groq = out["providers"]["groq"]
+    assert groq["today"]["cost_usd"] == 0.75 and groq["today"]["pii_redactions"] == 1
+    assert groq["models"]["openai/gpt-oss-20b"]["today"]["cost_usd"] == 0.75
+    assert out["providers"]["gemini"]["this_month"]["pii_redactions"] == 3
+    assert out["totals"]["today"]["cost_usd"] == 1.75
+    assert out["totals"]["today"]["pii_redactions"] == 4
+    assert out["totals"]["last_7_days"]["requests"] == 3
+
+
+def test_model_price_uses_the_shipped_price_file() -> None:
+    # 1M input and 1M output tokens at gemini-3.5-flash list price: $1.50 in, $9.00 out.
+    assert model_price("gemini/gemini-3.5-flash", 1_000_000, 1_000_000) == pytest.approx(10.5)
+    assert model_price("groq/openai/gpt-oss-20b", 2_000_000, 0) == pytest.approx(0.15)
+
+
+def test_model_price_falls_back_to_litellm_model_cost(tmp_path: Path, monkeypatch) -> None:
+    # A model that is not in the file but is in litellm.model_cost.
+    monkeypatch.setattr(litellm, "model_cost", {
+        "groq/openai/gpt-oss-safeguard-20b": {"input_cost_per_token": 1e-6, "output_cost_per_token": 2e-6},
+    })
+    empty = tmp_path / "prices.json"
+    empty.write_text('{"models": {}}', encoding="utf-8")
+    assert usage_mod.model_rates("groq/openai/gpt-oss-safeguard-20b", prices_path=empty) == pytest.approx((1.0, 2.0))
+    assert usage_mod.model_price("groq/openai/gpt-oss-safeguard-20b", 1_000_000, 1_000_000) == pytest.approx(3.0)
+
+
+def test_model_price_free_openrouter_models_are_zero_and_unknown_is_none(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(litellm, "model_cost", {})
+    empty = tmp_path / "prices.json"
+    empty.write_text('{"models": {}}', encoding="utf-8")
+    assert usage_mod.model_rates("openrouter/acme/model-x:free", prices_path=empty) == (0.0, 0.0)
+    assert usage_mod.model_rates("openrouter/acme/model-x", prices_path=empty) is None
+    assert usage_mod.model_rates("nobody/unknown-model", prices_path=empty) is None
+    assert usage_mod.model_price("nobody/unknown-model", 10, 10) is None
+
+
+def test_scan_cost_sums_one_scan_and_counts_unpriced_calls(tmp_path: Path) -> None:
+    today = _today()
+    _write(tmp_path, today, [
+        {**_row(today, "groq", model="openai/gpt-oss-20b", tin=100, tout=10), "cost_usd": 0.5,
+         "scan_id": "scan-A", "pii_redactions": 2},
+        {**_row(today, "gemini", model="gemini-3.5-flash", tin=50, tout=5, ok=False), "cost_usd": 0.25,
+         "scan_id": "scan-A"},
+        {**_row(today, "groq", model="openai/gpt-oss-20b", tin=7, tout=3), "scan_id": "scan-A"},  # unpriced
+        {**_row(today, "groq", model="openai/gpt-oss-20b", tin=1000, tout=1000), "cost_usd": 9.0,
+         "scan_id": "scan-B"},
+    ])
+    out = scan_cost("scan-A", data_dir=tmp_path, usd_inr_rate=80.0)
+    assert out["scan_id"] == "scan-A"
+    assert out["calls"] == 3 and out["failures"] == 1
+    assert out["tokens_in"] == 157 and out["tokens_out"] == 18
+    assert out["cost_usd"] == 0.75 and out["cost_inr"] == 60.0
+    assert out["pii_redactions"] == 2
+    assert out["priced_calls"] == 2 and out["unpriced_calls"] == 1
+    groq = next(m for m in out["by_model"] if m["provider"] == "groq")
+    assert groq["calls"] == 2 and groq["cost_usd"] == 0.5 and groq["tokens_in"] == 107
+    assert scan_cost("no-such-scan", data_dir=tmp_path)["calls"] == 0

@@ -13,16 +13,23 @@ import json
 import logging
 import re
 from collections.abc import AsyncIterator
-from typing import Literal, TypeVar
+from typing import Any, Literal, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
+from .context import scan_id_now
 from .events import Emitter
+from .pii import Redaction, StreamRestorer, redact_all, redact_messages, restore
 from .settings import Settings, get_settings
 
 log = logging.getLogger("kavach.llm")
 T = TypeVar("T", bound=BaseModel)
 Tier = Literal["fast", "strong"]
+
+_PII_LABELS = {
+    "EMAIL": "email", "PHONE": "phone", "AADHAAR": "Aadhaar", "PAN": "PAN",
+    "CARD": "card", "UPI": "UPI", "IFSC": "IFSC",
+}
 
 
 class LLMError(RuntimeError):
@@ -38,27 +45,44 @@ def _extract_json(text: str) -> str:
     return text[start:] if start > 0 else text
 
 
-def _log_usage(model: str, kind: str, *, ok: bool, resp: object = None) -> None:
+def _log_usage(model: str, kind: str, *, ok: bool, resp: object = None, pii_redactions: int = 0) -> None:
     """Usage ledger entry (tools/usage.py) for one litellm call. Approved edit: logging is wrapped so it
-    can never break a model call. Stores counts, tokens and rate-limit headers only; no prompts or keys."""
+    can never break a model call. Stores counts, tokens, list-price cost, scan id and rate-limit headers only;
+    no prompts, outputs, PII values or keys."""
     try:
-        from tools.usage import parse_model, record
+        from tools.usage import model_price, parse_model, record
 
         provider, name = parse_model(model)
         usage = getattr(resp, "usage", None)
         hidden = getattr(resp, "_hidden_params", None)
         headers = hidden.get("additional_headers") if isinstance(hidden, dict) else None
+        tokens_in = int(getattr(usage, "prompt_tokens", 0) or 0)
+        tokens_out = int(getattr(usage, "completion_tokens", 0) or 0)
+        try:
+            cost: float | None = model_price(model, tokens_in, tokens_out)
+        except Exception:  # noqa: BLE001 - a pricing problem must not lose the ledger line
+            cost = None
         record(
             provider,
             model=name,
             kind=kind,
             ok=ok,
-            tokens_in=getattr(usage, "prompt_tokens", 0) or 0,
-            tokens_out=getattr(usage, "completion_tokens", 0) or 0,
+            tokens_in=tokens_in,
+            tokens_out=tokens_out,
             headers=headers,
+            cost_usd=cost,
+            scan_id=scan_id_now(),
+            pii_redactions=pii_redactions,
         )
     except Exception:  # noqa: BLE001 - usage logging must never break a model call
         pass
+
+
+def _pii_summary(counts: dict[str, int]) -> str:
+    parts = [f"{_PII_LABELS.get(kind, kind.lower())} {n}" for kind, n in counts.items()]
+    total = sum(counts.values())
+    noun = "detail" if total == 1 else "details"
+    return f"Masked {total} personal {noun} before sending to the model ({', '.join(parts)})"
 
 
 class LLM:
@@ -96,16 +120,46 @@ class LLM:
                 log.warning("langfuse disabled: %s", e)
         self._configured = True
 
-    def _trace_start(self, name: str, model: str, messages: list[dict], tier: str):
+    def _trace_start(self, name: str, model: str, messages: list[dict], tier: str, pii: dict[str, int] | None = None):
+        """Start a Langfuse generation. `messages` must already be masked; `pii` holds counts only."""
         lf = getattr(self, "_lf", None)
         if not lf:
             return None
+        metadata: dict[str, Any] = {"tier": tier}
+        if pii:
+            metadata["pii"] = dict(pii)
         try:
             return lf.start_observation(
-                name=name, as_type="generation", model=model, input=messages, metadata={"tier": tier}
+                name=name, as_type="generation", model=model, input=messages, metadata=metadata
             )
         except Exception:
             return None
+
+    def _guard(self, messages: list[dict]) -> tuple[list[dict], Redaction | None]:
+        """Messages to send, and the redaction that produced them (None when the guard is off)."""
+        if not self.s.pii_guard:
+            return messages, None
+        masked, redaction = redact_messages(messages)
+        return masked, redaction
+
+    def _restore_text(self, text: str, redaction: Redaction | None) -> str:
+        if redaction is None or not redaction.mapping or not self.s.pii_restore:
+            return text
+        return restore(text, redaction.mapping)
+
+    @staticmethod
+    async def _announce_pii(redaction: Redaction | None, emit: Emitter | None) -> None:
+        """Tell the event stream how many details were masked. Counts only, never the values."""
+        if emit is None or redaction is None or not redaction.counts:
+            return
+        try:
+            await emit.emit(
+                "pii_redacted",
+                _pii_summary(redaction.counts),
+                counts=dict(redaction.counts),
+            )
+        except Exception:  # noqa: BLE001 - the event is informational; the model call goes on
+            log.debug("pii_redacted event not delivered")
 
     @staticmethod
     def _trace_end(gen, *, output=None, usage=None, error: str | None = None) -> None:
@@ -155,11 +209,17 @@ class LLM:
         self._configure()
         import litellm
 
+        # Mask personal details before anything reaches the provider; restore them in the answer.
+        sent, redaction = self._guard(messages)
+        pii_counts = dict(redaction.counts) if redaction else {}
+        pii_total = sum(pii_counts.values())
+        await self._announce_pii(redaction, emit)
+
         errors: list[str] = []
         for model in self.models_for(tier):
             kwargs: dict = dict(
                 model=model,
-                messages=messages,
+                messages=sent,
                 max_tokens=max_tokens,
                 temperature=temperature,
                 timeout=60,
@@ -170,13 +230,13 @@ class LLM:
                 kwargs["response_format"] = {"type": "json_object"}
             if model == self.s.paid_model_name and self.s.paid_model_api_key:
                 kwargs["api_key"] = self.s.paid_model_api_key
-            gen = self._trace_start(purpose or "kavach", model, messages, tier)
+            gen = self._trace_start(purpose or "kavach", model, sent, tier, pii=pii_counts)
             try:
                 resp = await litellm.acompletion(**kwargs)
-                text = resp.choices[0].message.content or ""
+                raw = resp.choices[0].message.content or ""
                 usage = getattr(resp, "usage", None)
-                _log_usage(model, "completion", ok=True, resp=resp)  # usage ledger (approved edit)
-                self._trace_end(gen, output=text, usage=usage)
+                _log_usage(model, "completion", ok=True, resp=resp, pii_redactions=pii_total)  # usage ledger
+                self._trace_end(gen, output=raw, usage=usage)
                 if emit:
                     await emit.emit(
                         "llm_call",
@@ -186,10 +246,10 @@ class LLM:
                         tokens_in=getattr(usage, "prompt_tokens", None),
                         tokens_out=getattr(usage, "completion_tokens", None),
                     )
-                return text
+                return self._restore_text(raw, redaction)
             except Exception as e:  # provider down, rate limited, etc. -> next model
                 self._trace_end(gen, error=f"{type(e).__name__}: {e}")
-                _log_usage(model, "completion", ok=False)  # usage ledger (approved edit)
+                _log_usage(model, "completion", ok=False, pii_redactions=pii_total)  # usage ledger
                 log.warning("model %s failed: %s", model, e)
                 errors.append(f"{model}: {type(e).__name__}: {str(e)[:200]}")
         raise LLMError("all models failed: " + " | ".join(errors))
@@ -229,48 +289,72 @@ class LLM:
         raise LLMError(f"schema validation failed for {schema.__name__}: {last_err}")
 
     async def stream(
-        self, system: str, user: str, *, tier: Tier = "strong", purpose: str = ""
+        self, system: str, user: str, *, tier: Tier = "strong", purpose: str = "", emit: Emitter | None = None
     ) -> AsyncIterator[str]:
-        """Stream plain text (Translator's live report). Falls back across models before the first token."""
+        """Stream plain text (Translator's live report). Falls back across models before the first token.
+
+        Inputs are masked; placeholders in the streamed output are restored as they arrive."""
         self._configure()
         import litellm
 
         messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+        sent, redaction = self._guard(messages)
+        pii_counts = dict(redaction.counts) if redaction else {}
+        pii_total = sum(pii_counts.values())
+        await self._announce_pii(redaction, emit)
+        restorer = (
+            StreamRestorer(redaction.mapping)
+            if redaction is not None and redaction.mapping and self.s.pii_restore
+            else None
+        )
         errors: list[str] = []
         for model in self.models_for(tier):
-            gen = self._trace_start(purpose or "kavach-stream", model, messages, tier)
+            gen = self._trace_start(purpose or "kavach-stream", model, sent, tier, pii=pii_counts)
             parts: list[str] = []
             try:
                 resp = await litellm.acompletion(
-                    model=model, messages=messages, stream=True, max_tokens=3000, temperature=0.3, timeout=90,
+                    model=model, messages=sent, stream=True, max_tokens=3000, temperature=0.3, timeout=90,
                 )
                 async for chunk in resp:
                     delta = chunk.choices[0].delta.content if chunk.choices else None
                     if delta:
                         parts.append(delta)
-                        yield delta
+                        out = restorer.feed(delta) if restorer is not None else delta
+                        if out:
+                            yield out
+                if restorer is not None:
+                    tail = restorer.flush()
+                    if tail:
+                        yield tail
                 self._trace_end(gen, output="".join(parts))
-                _log_usage(model, "stream", ok=True)  # usage ledger (approved edit)
+                _log_usage(model, "stream", ok=True, pii_redactions=pii_total)  # usage ledger (approved edit)
                 return
             except Exception as e:
                 self._trace_end(gen, error=f"{type(e).__name__}: {e}")
-                _log_usage(model, "stream", ok=False)  # usage ledger (approved edit)
+                _log_usage(model, "stream", ok=False, pii_redactions=pii_total)  # usage ledger (approved edit)
                 if parts:  # already streamed text to the viewer: don't splice another model's answer on
                     raise LLMError(f"{model} failed mid-stream: {e}") from e
                 errors.append(f"{model}: {e}")
                 continue
         raise LLMError("all models failed: " + " | ".join(errors))
 
-    async def embed(self, texts: list[str]) -> list[list[float]]:
+    async def embed(self, texts: list[str], *, emit: Emitter | None = None) -> list[list[float]]:
+        """Embeddings of masked texts. Vectors are never restored (they are not text)."""
         self._configure()
         import litellm
 
+        redaction: Redaction | None = None
+        sent = texts
+        if self.s.pii_guard:
+            sent, redaction = redact_all(texts)
+        pii_total = sum(redaction.counts.values()) if redaction else 0
+        await self._announce_pii(redaction, emit)
         try:
-            resp = await litellm.aembedding(model=self.s.embedding_model, input=texts, dimensions=768)
+            resp = await litellm.aembedding(model=self.s.embedding_model, input=sent, dimensions=768)
         except Exception:
-            _log_usage(self.s.embedding_model, "embedding", ok=False)  # usage ledger (approved edit)
+            _log_usage(self.s.embedding_model, "embedding", ok=False, pii_redactions=pii_total)  # usage ledger
             raise
-        _log_usage(self.s.embedding_model, "embedding", ok=True, resp=resp)  # usage ledger (approved edit)
+        _log_usage(self.s.embedding_model, "embedding", ok=True, resp=resp, pii_redactions=pii_total)  # usage ledger
         return [d["embedding"] for d in resp.data]
 
 
@@ -290,9 +374,9 @@ class FakeLLM(LLM):
     async def complete(self, messages, **kw):  # type: ignore[override]
         return self.text
 
-    async def stream(self, system, user, *, tier="strong", purpose=""):  # type: ignore[override]
+    async def stream(self, system, user, *, tier="strong", purpose="", emit=None):  # type: ignore[override]
         for word in self.text.split(" "):
             yield word + " "
 
-    async def embed(self, texts):  # type: ignore[override]
+    async def embed(self, texts, *, emit=None):  # type: ignore[override]
         return [[float(len(t) % 7), float(len(t) % 11), 1.0] for t in texts]

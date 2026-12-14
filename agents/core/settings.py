@@ -82,6 +82,13 @@ class Settings(BaseSettings):
         default=6, validation_alias=AliasChoices("KAVACH_HUNT_CONFIRM_LIMIT", "hunt_confirm_limit")
     )
 
+    # PII guard (agents/core/pii.py): mask Indian personal details before text goes to a hosted model,
+    # and put them back in the answer. Turn off only for debugging.
+    pii_guard: bool = Field(default=True, validation_alias=AliasChoices("KAVACH_PII_GUARD", "pii_guard"))
+    pii_restore: bool = Field(default=True, validation_alias=AliasChoices("KAVACH_PII_RESTORE", "pii_restore"))
+    # Rate for showing list-price costs in rupees on the dashboard (env KAVACH_USD_INR).
+    usd_inr_rate: float = Field(default=85.0, validation_alias=AliasChoices("KAVACH_USD_INR", "usd_inr_rate"))
+
     # Storage
     data_dir: Path = ROOT / "data"
     redis_url: str = "redis://127.0.0.1:6379/0"

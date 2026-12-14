@@ -19,6 +19,7 @@ EventType = Literal[
     "tool_call",  # data: {tool, args}
     "tool_result",  # data: {tool, ok, summary}
     "llm_call",  # data: {model, purpose, tokens_in, tokens_out}
+    "pii_redacted",  # data: {counts}: personal details masked before a model call (types and counts only)
     "finding",  # data: Finding.model_dump()
     "screenshot",  # data: {path, label, profile}
     "cursor",  # data: {x, y}  (in browser viewport px)
