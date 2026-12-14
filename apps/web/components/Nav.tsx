@@ -10,6 +10,7 @@ const LINKS = [
   { href: "/theatre", label: "Theatre", protected: true },
   { href: "/evidence", label: "Evidence", protected: true },
   { href: "/usage", label: "Usage", protected: true },
+  { href: "/memory", label: "Memory", protected: true },
   { href: "/watchlist", label: "Watchlist", protected: true },
   { href: "/campaigns", label: "Campaigns", protected: true },
   { href: "/twins", label: "Lookalikes", protected: true },

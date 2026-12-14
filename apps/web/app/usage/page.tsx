@@ -1,7 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import GuardDemo from "@/components/GuardDemo";
 import { errorMessage } from "@/lib/api";
+import { COST_NOTE, formatInr, formatUsd, getUsageCosts, type UsageCosts } from "@/lib/costs";
+import { GUARD_EXPLAINER } from "@/lib/guard";
 import {
   STATUS_LABEL,
   STATUS_ORDER,
@@ -31,6 +34,22 @@ export default function UsagePage() {
   // Epoch ms of the last completed fetch, and a clock used for relative times.
   const [fetchedAt, setFetchedAt] = useState<number | null>(null);
   const [now, setNow] = useState(0);
+  // undefined = not loaded yet; null = the API sent no cost block (older API).
+  const [costs, setCosts] = useState<UsageCosts | null | undefined>(undefined);
+  const [costsError, setCostsError] = useState(false);
+
+  // Costs are separate from the provider view: a failure here never hides the provider cards.
+  const loadCosts = useCallback(
+    () =>
+      getUsageCosts().then(
+        (c) => {
+          setCosts(c);
+          setCostsError(false);
+        },
+        () => setCostsError(true),
+      ),
+    [],
+  );
 
   // State is only set inside promise callbacks, never synchronously in the effect body.
   const load = useCallback(
@@ -57,6 +76,7 @@ export default function UsagePage() {
 
   useEffect(() => {
     void load();
+    void loadCosts();
     const refreshTimer = setInterval(() => {
       if (document.visibilityState === "visible") void load();
     }, REFRESH_MS);
@@ -70,11 +90,11 @@ export default function UsagePage() {
       clearInterval(clockTimer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [load]);
+  }, [load, loadCosts]);
 
   function onRefresh() {
     setRefreshing(true);
-    void load().finally(() => setRefreshing(false));
+    void Promise.all([load(), loadCosts()]).finally(() => setRefreshing(false));
   }
 
   const providers = useMemo(() => data?.providers ?? [], [data]);
@@ -132,6 +152,82 @@ export default function UsagePage() {
           </div>
         </section>
       ))}
+
+      <section className="space-y-3 rounded border border-slate-200 bg-white p-4">
+        <div className="space-y-1">
+          <h2 className="text-lg font-semibold">Model costs (last 31 days)</h2>
+          <p className="text-sm text-slate-700">{COST_NOTE}</p>
+        </div>
+        <CostSummary costs={costs} failed={costsError} />
+      </section>
+
+      <section className="space-y-3 rounded border border-slate-200 bg-white p-4">
+        <div className="space-y-1">
+          <h2 className="text-lg font-semibold">Privacy guard</h2>
+          <p className="text-sm text-slate-700">{GUARD_EXPLAINER}</p>
+        </div>
+        <GuardDemo />
+      </section>
+    </div>
+  );
+}
+
+function CostSummary({ costs, failed }: { costs: UsageCosts | null | undefined; failed: boolean }) {
+  if (costs === undefined) {
+    return (
+      <p className="text-sm text-slate-500">
+        {failed ? "Cost figures could not be loaded right now." : "Loading costs..."}
+      </p>
+    );
+  }
+  if (costs === null) {
+    return <p className="text-sm text-slate-500">Cost figures are not available from this version of the API yet.</p>;
+  }
+
+  const rate = typeof costs.usd_inr_rate === "number" ? costs.usd_inr_rate : 85;
+  const providers = costs.by_provider ?? [];
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap gap-6 text-sm">
+        <div>
+          <p className="text-xs text-slate-500">Total (list price)</p>
+          <p className="text-xl font-semibold text-slate-900">
+            {formatInr(costs.cost_inr)} <span className="text-base font-normal text-slate-600">({formatUsd(costs.cost_usd)})</span>
+          </p>
+        </div>
+        <div>
+          <p className="text-xs text-slate-500">Personal details masked</p>
+          <p className="text-xl font-semibold text-slate-900">{costs.pii_redactions ?? 0}</p>
+        </div>
+      </div>
+
+      {providers.length === 0 ? (
+        <p className="text-sm text-slate-500">No AI calls in this period.</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="text-xs text-slate-500">
+              <tr>
+                <th className="py-1 pr-4 font-medium">Provider</th>
+                <th className="py-1 pr-4 font-medium">Requests</th>
+                <th className="py-1 pr-4 font-medium">Cost (USD)</th>
+                <th className="py-1 font-medium">Cost (INR)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {providers.map((p) => (
+                <tr key={p.provider} className="border-t border-slate-100 text-slate-800">
+                  <td className="py-1 pr-4">{p.provider}</td>
+                  <td className="py-1 pr-4">{p.requests}</td>
+                  <td className="py-1 pr-4">{formatUsd(p.cost_usd)}</td>
+                  <td className="py-1">{formatInr(p.cost_usd * rate)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

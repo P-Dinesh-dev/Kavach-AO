@@ -199,7 +199,8 @@ async def usage_report(settings: Settings, *, store: Any = None, catalog: dict[s
     live, status, rotate_hint, docs_url, console_url}]}. No key value appears anywhere in the result."""
     cat = catalog if catalog is not None else load_catalog()
     now = datetime.now(UTC)
-    history = ledger.summary(days=31, data_dir=settings.data_dir)["providers"]
+    full = ledger.summary(days=31, data_dir=settings.data_dir)
+    history = full["providers"]
 
     prepared: list[tuple[dict[str, Any], str | None, bool, Awaitable[dict[str, Any] | None] | None]] = []
     for svc in cat["services"]:
@@ -238,6 +239,34 @@ async def usage_report(settings: Settings, *, store: Any = None, catalog: dict[s
         "generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "note": cat.get("note", ""),
         "providers": providers,
+        "costs": _costs(full, settings),
+    }
+
+
+def _costs(full: dict[str, Any], settings: Settings) -> dict[str, Any]:
+    """List-price cost of the last 31 days of model calls (from each provider's daily history), in USD and INR,
+    plus how many personal details the privacy guard masked."""
+    rate = float(getattr(settings, "usd_inr_rate", 85.0) or 85.0)
+    by_provider = []
+    total_usd = 0.0
+    masked = 0
+    for name, stats in (full.get("providers") or {}).items():
+        days = [d for d in stats.get("daily") or [] if isinstance(d, dict)]
+        usd = sum(float(d.get("cost_usd") or 0.0) for d in days)
+        requests = sum(int(d.get("requests") or 0) for d in days)
+        masked += sum(int(d.get("pii_redactions") or 0) for d in days)
+        total_usd += usd
+        if requests:
+            by_provider.append({"provider": name, "cost_usd": round(usd, 6), "requests": requests})
+    by_provider.sort(key=lambda r: (-r["cost_usd"], -r["requests"], r["provider"]))
+    return {
+        "days": int(full.get("days") or 31),
+        "cost_usd": round(total_usd, 6),
+        "cost_inr": round(total_usd * rate, 2),
+        "pii_redactions": masked,
+        "by_provider": by_provider,
+        "usd_inr_rate": rate,
+        "note": "List prices: what the same calls would cost on paid plans. Free tiers bill nothing.",
     }
 
 

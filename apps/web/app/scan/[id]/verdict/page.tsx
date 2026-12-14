@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import FindingsList from "@/components/FindingsList";
+import ScanCostCard from "@/components/ScanCostCard";
 import { LevelBadge } from "@/components/Badges";
 import ThreeTruths from "@/components/ThreeTruths";
 import type { EvidenceItem } from "@/components/EvidenceTray";
@@ -73,6 +74,10 @@ export default function VerdictPage() {
 
       <section>
         <FindingsList findings={findings} />
+      </section>
+
+      <section>
+        <ScanCostCard scanId={id} />
       </section>
 
       <section className="flex flex-wrap gap-4 text-sm">

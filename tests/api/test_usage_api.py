@@ -70,7 +70,7 @@ async def test_report_shape_and_fingerprints_never_expose_keys(tmp_path: Path) -
     settings = _settings(tmp_path, groq_api_key=GROQ_KEY, gemini_api_key="gem_TEST_ONLY_key_value_1")
     report = await report_mod.usage_report(settings)
 
-    assert set(report) == {"generated_at", "note", "providers"}
+    assert set(report) == {"generated_at", "note", "providers", "costs"}
     assert [p["id"] for p in report["providers"]] == PROVIDER_IDS
     assert set(_find(report, "groq")) == {
         "id", "name", "category", "configured", "key_fingerprint", "limits", "live",

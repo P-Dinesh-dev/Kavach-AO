@@ -7,6 +7,7 @@ export type EventType =
   | "tool_call"
   | "tool_result"
   | "llm_call"
+  | "pii_redacted" // data.counts: personal details masked before a model call
   | "finding"
   | "screenshot"
   | "cursor"

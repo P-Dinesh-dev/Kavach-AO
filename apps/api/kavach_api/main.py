@@ -114,7 +114,19 @@ class SweepIn(BaseModel):
     limit: int = Field(default=40, ge=1, le=500)
 
 
+class GuardIn(BaseModel):
+    text: str = Field(max_length=20000)
+
+
 DNS_TIMEOUT_S = 8.0  # longest a DNS ownership check may take
+MEMORY_RESULTS_MAX = 50
+
+
+def _memory_dict(m: Any) -> dict[str, Any]:
+    """A Memory dataclass (agents.core.memory) as JSON-ready data."""
+    from dataclasses import asdict, is_dataclass
+
+    return asdict(m) if is_dataclass(m) and not isinstance(m, type) else dict(m)
 
 
 def _plain_domain(raw: str) -> str:
@@ -577,6 +589,50 @@ def create_app(deps: AppDeps | None = None) -> FastAPI:
         """Free-tier limits and usage. Not in PUBLIC_ROUTES, so the auth middleware requires a session."""
         st = app.state
         return await usage_report(st.settings, store=st.store)
+
+    @app.get("/api/scans/{scan_id}/cost")
+    async def scan_cost(scan_id: str) -> dict[str, Any]:
+        """Model calls, tokens and list-price cost of one scan, from the usage ledger."""
+        sid = _valid_uuid(scan_id)
+        if sid is None or await app.state.store.get_scan(sid) is None:
+            raise HTTPException(status_code=404, detail="scan not found")
+        from tools.usage import scan_cost as ledger_scan_cost
+
+        s: Settings = app.state.settings
+        return ledger_scan_cost(sid, data_dir=s.data_dir, usd_inr_rate=s.usd_inr_rate)
+
+    @app.post("/api/guard/redact")
+    async def guard_redact(body: GuardIn) -> dict[str, Any]:
+        """Shows what the privacy guard masks before text reaches a model. The mapping is never returned."""
+        from agents.core.pii import redact
+
+        r = redact(body.text)
+        return {"text": r.text, "counts": r.counts, "total": sum(r.counts.values())}
+
+    @app.get("/api/memory")
+    async def memory_search(q: str | None = None, k: int = 10) -> dict[str, Any]:
+        from .orchestrator import get_memory
+
+        memory = await get_memory(app.state.ctx)
+        k = max(1, min(k, MEMORY_RESULTS_MAX))
+        query = (q or "").strip()[:500]
+        try:
+            found = await memory.search(query, k) if query else await memory.recent(MEMORY_RESULTS_MAX)
+        except Exception:  # noqa: BLE001 - the memory page must not take the API down
+            log.exception("memory search failed")
+            raise HTTPException(status_code=503, detail="memory is not available right now") from None
+        return {"results": [_memory_dict(m) for m in found]}
+
+    @app.get("/api/memory/stats")
+    async def memory_stats() -> dict[str, Any]:
+        from .orchestrator import get_memory
+
+        memory = await get_memory(app.state.ctx)
+        try:
+            return dict(await memory.stats())
+        except Exception:  # noqa: BLE001
+            log.exception("memory stats failed")
+            raise HTTPException(status_code=503, detail="memory is not available right now") from None
 
     @app.get("/api/health")
     async def health() -> dict[str, Any]:
