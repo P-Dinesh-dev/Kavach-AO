@@ -53,8 +53,8 @@ export function startHunt(opts: { seeds?: string[]; max_queries?: number }): Pro
   return request("/api/hunts", { method: "POST", body: JSON.stringify(opts) });
 }
 
-export function listScans(): Promise<Scan[]> {
-  return request("/api/scans");
+export function listScans(limit?: number): Promise<Scan[]> {
+  return request(limit ? `/api/scans?limit=${limit}` : "/api/scans");
 }
 
 export function getScan(id: string): Promise<ScanDetail> {

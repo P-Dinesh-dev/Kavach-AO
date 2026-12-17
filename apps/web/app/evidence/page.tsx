@@ -182,16 +182,22 @@ export default function EvidencePage() {
   const [watch, setWatch] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [missing, setMissing] = useState(0);
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     let alive = true;
     (async () => {
       try {
-        const [list, wl] = await Promise.all([listScans(), getWatchlist()]);
-        const details = await Promise.all(list.map((s) => getScan(s.id).catch(() => null)));
+        // Every scan (the API caps at 500), so no old evidence drops off the page.
+        const [list, wl] = await Promise.all([listScans(MAX_SCANS), getWatchlist()]);
+        const details = await mapLimit(list, 6, (s) => getScanWithRetry(s.id));
         if (!alive) return;
-        setScans(details.filter((d): d is ScanDetail => d !== null).map(flatten));
+        const ok = details.filter((d): d is ScanDetail => d !== null);
+        setScans(ok.map(flatten));
+        setMissing(list.length - ok.length);
         setWatch(new Set(wl.map((w) => siteKey(w.domain))));
+        setError(null);
       } catch (err) {
         if (alive) setError(errorMessage(err));
       } finally {
@@ -201,7 +207,7 @@ export default function EvidencePage() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [reload]);
 
   const sites = useMemo(() => buildEvidence(scans, watch), [scans, watch]);
   const real = sites.filter((s) => !s.lab);
@@ -225,6 +231,17 @@ export default function EvidencePage() {
 
       {error && <p className="text-sm text-amber-800">API offline or unreachable: {error}</p>}
       {loading && <p className="text-sm text-slate-500">Loading all scans…</p>}
+      {!loading && missing > 0 && (
+        <p className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
+          {missing} scan{missing === 1 ? "" : "s"} could not be loaded, so the numbers below are incomplete.{" "}
+          <button type="button" className="underline" onClick={() => {
+              setLoading(true);
+              setReload((n) => n + 1);
+            }}>
+            Try again
+          </button>
+        </p>
+      )}
 
       {!loading && (
         <dl className="grid grid-cols-2 gap-2 text-sm md:grid-cols-4">
@@ -278,6 +295,34 @@ function Stat({ label, value }: { label: string; value: number }) {
       <dd className="text-xl font-semibold">{value}</dd>
     </div>
   );
+}
+
+const MAX_SCANS = 500;
+
+// A scan that fails to load (API still starting, a dropped request) is retried, never silently skipped.
+async function getScanWithRetry(id: string, tries = 3): Promise<ScanDetail | null> {
+  for (let i = 0; i < tries; i++) {
+    try {
+      return await getScan(id);
+    } catch {
+      await new Promise((r) => setTimeout(r, 800 * (i + 1)));
+    }
+  }
+  return null;
+}
+
+// Runs fn over items with at most `limit` requests in flight, keeping the input order.
+async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  async function worker() {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
 }
 
 // GET /api/scans/{id} returns { scan, findings }; older shapes put the scan fields at the top.
