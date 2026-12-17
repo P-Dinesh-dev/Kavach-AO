@@ -117,7 +117,16 @@ function Meter({ label, value, hot = false }: { label: string; value: string | n
   );
 }
 
-export default function AgentTile({ tile, stats }: { tile: AgentTileState; stats: AgentStats }) {
+export default function AgentTile({
+  tile,
+  stats,
+  report,
+}: {
+  tile: AgentTileState;
+  stats: AgentStats;
+  /** Translator only: the report text as it streams in, shown as the screen. */
+  report?: string;
+}) {
   const running = tile.state === "running";
   const done = FINISHED.has(tile.state ?? "");
   const now = useNow(running);
@@ -140,11 +149,16 @@ export default function AgentTile({ tile, stats }: { tile: AgentTileState; stats
   const shownProfile = current?.profile ?? stats.profile;
   const peak = Math.max(1, ...stats.activity);
 
-  // Keep the newest log line in view while the agent works.
+  const docRef = useRef<HTMLDivElement>(null);
+  // Keep the newest log line (or report line) in view while the agent works.
   useEffect(() => {
     const el = logRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [tile.log.length]);
+  useEffect(() => {
+    const el = docRef.current;
+    if (el && running) el.scrollTop = el.scrollHeight;
+  }, [report, running]);
 
   return (
     <article className="flex flex-col gap-3">
@@ -184,7 +198,7 @@ export default function AgentTile({ tile, stats }: { tile: AgentTileState; stats
               <path d="M8 11V8a4 4 0 0 1 8 0v3" />
             </svg>
             <span className="truncate font-mono text-[11px] text-paper/80">
-              {stats.url ?? (showLive || tile.screenshotPath ? "browser ready" : `${tile.name}://work-log`)}
+              {stats.url ?? (report ? `${tile.name}://report.html` : showLive || tile.screenshotPath ? "browser ready" : `${tile.name}://work-log`)}
             </span>
           </div>
           {shownProfile && (
@@ -199,7 +213,16 @@ export default function AgentTile({ tile, stats }: { tile: AgentTileState; stats
 
         {/* viewport */}
         <div className="relative mx-4 mt-3 aspect-[16/10] overflow-hidden rounded-xl bg-ink">
-          {showLive && tile.desktopUrl ? (
+          {report ? (
+            // Translator: the report itself is the screen, streaming in like a document being typed.
+            <div ref={docRef} className="h-full overflow-y-auto bg-paper px-6 py-5 text-ink">
+              <p className="kv-label mb-3">Report for the site administrator · English</p>
+              <div className="whitespace-pre-wrap break-words text-[13px] leading-relaxed">
+                {report}
+                {running && <span className="kv-blink ml-0.5 text-signal">▌</span>}
+              </div>
+            </div>
+          ) : showLive && tile.desktopUrl ? (
             // View-only noVNC desktop. The sandbox keeps the remote page away from this origin.
             <iframe
               src={withVncTicket(tile.desktopUrl)}

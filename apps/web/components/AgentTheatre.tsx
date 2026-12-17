@@ -1,10 +1,12 @@
 import type { Event } from "@/lib/types";
-import { agentNames, agentStats, agentTile, findingsOf, reportText, screenshotsOf, verdictOf } from "@/lib/derive";
+import { agentNames, agentStats, agentTile, findingsOf, followUpDomains, reportText, screenshotsOf, verdictOf } from "@/lib/derive";
+import { reportUrl } from "@/lib/api";
 import { formatTime } from "@/lib/format";
 import { Pulse } from "@/components/ui";
 import AgentGraph from "./AgentGraph";
 import AgentTile from "./AgentTile";
 import EvidenceTray from "./EvidenceTray";
+import FollowUps from "./FollowUps";
 import FindingsList from "./FindingsList";
 import LiveFeed from "./LiveFeed";
 import ReportPanel from "./ReportPanel";
@@ -27,6 +29,8 @@ export default function AgentTheatre({ scanId, events }: { scanId: string; event
   const findings = findingsOf(events);
   const report = reportText(events);
   const verdict = verdictOf(events);
+  const followUps = followUpDomains(events);
+  const writesReport = tiles.some(({ tile }) => tile.name === "translator" && tile.state !== "skipped");
 
   const finished = tiles.filter((t) => FINISHED.has(t.tile.state ?? "")).length;
   const running = tiles.filter((t) => t.tile.state === "running");
@@ -105,11 +109,30 @@ export default function AgentTheatre({ scanId, events }: { scanId: string; event
       {/* ---- the agent screens ---- */}
       <section className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         {tiles.map(({ tile, stats }) => (
-          <AgentTile key={tile.name} tile={tile} stats={stats} />
+          <AgentTile key={tile.name} tile={tile} stats={stats} report={tile.name === "translator" ? report : undefined} />
         ))}
       </section>
 
       {verdict && <VerdictBox scanId={scanId} verdict={verdict} />}
+
+      {/* the report sits right under the verdict; hunts link the full scans that write theirs */}
+      {report || writesReport ? (
+        <section className="grid grid-cols-1 gap-3.5">
+          <ReportPanel text={report} />
+          {report && (
+            <div className="flex flex-wrap gap-2">
+              <a href={reportUrl(scanId, "html")} target="_blank" rel="noopener noreferrer" className="kv-btn kv-btn-sm">
+                Open the full report (EN + Telugu)
+              </a>
+              <a href={reportUrl(scanId, "zip")} className="kv-btn kv-btn-ghost kv-btn-sm">
+                Evidence pack (.zip, draft CERT-In email)
+              </a>
+            </div>
+          )}
+        </section>
+      ) : followUps.domains.length > 0 ? (
+        <FollowUps domains={followUps.domains} after={followUps.ts} />
+      ) : null}
 
       <details className="kv-card">
         <summary className="kv-label cursor-pointer">How the agents connect</summary>
@@ -123,10 +146,7 @@ export default function AgentTheatre({ scanId, events }: { scanId: string; event
         <EvidenceTray items={shots} />
       </section>
 
-      <section className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
-        <FindingsList findings={findings} />
-        <ReportPanel text={report} />
-      </section>
+      <FindingsList findings={findings} />
     </div>
   );
 }

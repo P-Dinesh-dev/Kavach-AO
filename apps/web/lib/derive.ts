@@ -243,3 +243,20 @@ export function agentStats(events: Event[], name: string, slices = 28): AgentSta
   });
   return s;
 }
+
+/** Sites a hunt or sweep handed to full scans ("Queuing a full scan of 3 new site(s): a, b, c"). */
+export function followUpDomains(events: Event[]): { domains: string[]; ts: string | null } {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i];
+    if (e.agent !== "orchestrator" || e.type !== "step") continue;
+    const m = /Queuing a full scan of \d+ new site\(s\):\s*(.+)$/i.exec(e.message);
+    if (m) {
+      const domains = m[1]
+        .split(",")
+        .map((d) => d.trim())
+        .filter(Boolean);
+      return { domains, ts: e.ts };
+    }
+  }
+  return { domains: [], ts: null };
+}
