@@ -291,7 +291,7 @@ Manual run of the Hunter → Chameleon pipeline, 6–8 Dec 2026:
 
 ## 6. Still open (full list, 13 Dec 2026)
 
-Suggested order: **Next.js security update** (scheduled for 16 Dec) → **search-quota plan** (use the free sitemap sweep first) → **Telegram alerts + weekly re-checks** → **Phase 6 user accounts** → the rest. Struck-through rows are done and kept for the record.
+Suggested order: **search-quota plan** (use the free sitemap sweep first) → **Telegram alerts + weekly re-checks** → **Phase 6 user accounts** → the rest. Struck-through rows are done and kept for the record.
 
 Items 26–37 were found on 13 Dec by checking the original plan (`Kavach Software Plan.md`) against the code.
 
@@ -340,7 +340,7 @@ Items 26–37 were found on 13 Dec by checking the original plan (`Kavach Softwa
 | 18 | ~~Replace the map basemap~~ | Done 13 Dec | Official outline (Survey of India via DataMeet, CC0), no external tiles. |
 | 19 | Custom UI design + Motion animations (Phase 2) | User sends the design | Motion is not installed. The plan's theatre effects (named agent cursors, typing, screenshot fly-in, the PDF building live) are not built. |
 | 20 | **Phase 6: user accounts** | Build | Today there is one shared access key; real users and organisations need logins. |
-| 26 | **⚠️ Next.js security release due 15 Dec** | Scheduled | A one-time scheduled task (`kavach-nextjs-security-update`) runs 16 Dec 9:00 AM IST: update, build, deploy, commit, push. Needs the Claude app open and the PC on. |
+| 26 | ~~Next.js security release due 15 Dec~~ | Done 17 Dec | `next` and `eslint-config-next` 16.5.1 → 16.5.2 (8 advisories published 15 Dec: 5 high, 3 medium). Type check, lint and build passed; deployed to kavach-ao.vercel.app; commit `60a7c0f`. The scheduled task ran a day late (17 Dec 9:31 AM). |
 | 33 | ~~Site-owner verification (DNS TXT record)~~ | Done 13 Dec | Watchlist → "Owner verification". What a verified owner can do beyond the badge is Phase 6. |
 
 ### Reporting and impact
