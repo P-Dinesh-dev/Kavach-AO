@@ -28,25 +28,29 @@ function logText(e: Event): string {
   return e.message;
 }
 
+// Colours for the dark log block (kv-term): signal = serious, gold = low, ok = clean.
 function logClass(e: Event): string {
   if (e.type === "finding") {
     const sev = typeof e.data.severity === "number" ? e.data.severity : 0;
-    return sev >= 60 ? "text-red-300" : sev > 0 ? "text-amber-300" : "text-emerald-300";
+    return sev >= 60 ? "text-signal" : sev > 0 ? "text-gold" : "text-ok";
   }
-  if (e.type === "error") return "text-red-400";
-  if (e.type === "tool_call") return "text-sky-300";
+  if (e.type === "error") return "text-signal";
+  if (e.type === "tool_call") return "text-cool";
   return "";
 }
 
 export default function AgentTile({ tile }: { tile: AgentTileState }) {
   return (
-    <div className="flex flex-col gap-2 rounded border border-slate-200 bg-white p-3">
-      <div className="flex items-center justify-between">
-        <span className={`font-semibold capitalize ${agentColour(tile.name)}`}>{tile.name}</span>
+    <div className="kv-card flex flex-col gap-3">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="kv-h3 flex items-center gap-2 capitalize">
+          <span className={`inline-block size-2 shrink-0 rounded-full bg-current ${agentColour(tile.name)}`} />
+          {tile.name}
+        </h3>
         <StateBadge state={tile.state} />
       </div>
 
-      <div className="aspect-video w-full overflow-hidden rounded border border-slate-200 bg-slate-100">
+      <div className="aspect-video w-full overflow-hidden rounded-xl border border-line bg-paper-2">
         {/* Live desktop only while the agent works; once it is done the desktop is idle (black),
             so show its last screenshot instead. */}
         {tile.desktopUrl && !(FINISHED.has(tile.state ?? "") && tile.screenshotPath) ? (
@@ -66,26 +70,26 @@ export default function AgentTile({ tile }: { tile: AgentTileState }) {
           />
         ) : tile.log.length > 0 ? (
           // No browser for this agent (search, certificate logs, DNS): show its work log instead.
-          <ol className="h-full space-y-1 overflow-y-auto bg-slate-900 p-2 font-mono text-[11px] leading-snug text-slate-200">
-            <li className="text-slate-400">{NO_BROWSER[tile.name] ?? "Works without a browser."}</li>
+          <ol className="kv-term h-full space-y-1 overflow-y-auto text-[11px]">
+            <li className="text-mute-ink">{NO_BROWSER[tile.name] ?? "Works without a browser."}</li>
             {tile.log.map((e) => (
-              <li key={e.id} className={logClass(e)}>
-                <span className="text-slate-500">{formatTime(e.ts)}</span> {logText(e)}
+              <li key={e.id} className={logClass(e) || "text-paper"}>
+                <span className="text-mute-ink">{formatTime(e.ts)}</span> {logText(e)}
               </li>
             ))}
           </ol>
         ) : (
-          <div className="flex h-full items-center justify-center p-3 text-center text-xs text-slate-400">
+          <div className="flex h-full items-center justify-center p-3 text-center text-xs text-mute">
             {tile.note ?? NO_BROWSER[tile.name] ?? "No view yet"}
           </div>
         )}
       </div>
 
-      <ul className="space-y-1 text-xs text-slate-600">
-        {tile.steps.length === 0 && !tile.note && <li className="text-slate-400">No steps yet</li>}
+      <ul className="space-y-1 text-xs text-ink">
+        {tile.steps.length === 0 && !tile.note && <li className="text-mute">No steps yet</li>}
         {tile.steps.map((s) => (
           <li key={s.id}>
-            <span className="text-slate-400">{formatTime(s.ts)}</span> {s.message}
+            <span className="kv-label mr-1 text-[10px]">{formatTime(s.ts)}</span> {s.message}
           </li>
         ))}
       </ul>

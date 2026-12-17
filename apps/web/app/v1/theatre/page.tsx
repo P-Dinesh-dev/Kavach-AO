@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { errorMessage, listScans } from "@/lib/api";
+import { PageHead } from "@/components/v1/ui";
 
 // Opens the Agent theatre for the scan that is running now, or the most recent one.
 export default function TheatrePage() {
@@ -36,13 +37,26 @@ export default function TheatrePage() {
   }, [router]);
 
   return (
-    <div className="space-y-3">
-      <h1 className="text-2xl font-semibold">Agent theatre</h1>
-      <p className="text-sm text-slate-600">{message}</p>
+    <div className="space-y-8">
+      <PageHead eyebrow="Agent theatre" title="Agent theatre" lede={message} />
+
+      {!empty && (
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3" aria-hidden="true">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="kv-card flex flex-col gap-3">
+              <div className="kv-inset aspect-video w-full animate-pulse" />
+              <div className="kv-inset h-4 w-1/2 animate-pulse" />
+            </div>
+          ))}
+        </div>
+      )}
+
       {empty && (
-        <Link href="/scan" className="text-sm underline">
-          Start a scan
-        </Link>
+        <div>
+          <Link href="/scan" className="kv-btn kv-btn-signal">
+            Start a scan
+          </Link>
+        </div>
       )}
     </div>
   );

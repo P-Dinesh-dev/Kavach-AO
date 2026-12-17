@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import GuardDemo from "@/components/v1/GuardDemo";
+import { Empty, Notice, PageHead, Section, Stat } from "@/components/v1/ui";
 import { errorMessage } from "@/lib/api";
 import { COST_NOTE, formatInr, formatUsd, getUsageCosts, type UsageCosts } from "@/lib/costs";
 import { GUARD_EXPLAINER } from "@/lib/guard";
@@ -101,73 +102,90 @@ export default function UsagePage() {
   const counts = useMemo(() => countByStatus(providers), [providers]);
   const groups = useMemo(() => groupByCategory(providers), [providers]);
 
+  const spendInr = costs ? formatInr(costs.cost_inr) : "–";
+  const spendUsd = costs ? `${formatUsd(costs.cost_usd)} at list price, last 31 days` : "Last 31 days, at list price";
+  const attention = counts.exhausted + counts.warn;
+
   return (
-    <div className="space-y-6">
-      <div className="space-y-1">
-        <h1 className="text-2xl font-semibold">API and free-tier usage</h1>
-        {data?.note && <p className="rounded border border-slate-200 bg-white p-2 text-sm text-slate-700">{data.note}</p>}
+    <div className="space-y-8">
+      <PageHead
+        eyebrow="Usage"
+        title="What the agents cost"
+        lede="API and free-tier usage, refreshed every minute."
+        actions={
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="kv-label">
+              {fetchedAt
+                ? `updated ${new Date(fetchedAt).toLocaleTimeString()} (${relativeTime(fetchedAt, now) ?? "just now"})`
+                : "not updated yet"}
+            </span>
+            <button type="button" onClick={onRefresh} disabled={refreshing} className="kv-btn kv-btn-ghost kv-btn-sm">
+              {refreshing ? "Refreshing…" : "Refresh"}
+            </button>
+          </div>
+        }
+      />
+
+      {data?.note && <Notice tone="info">{data.note}</Notice>}
+
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Stat label="Spend, last 31 days" value={spendInr} note={spendUsd} tone="ink" />
+        <Stat label="Providers" value={providers.length} note={`${groups.length} ${groups.length === 1 ? "category" : "categories"}`} />
+        <Stat
+          label="Needs attention"
+          value={attention}
+          note={`${counts.exhausted} exhausted, ${counts.warn} warning`}
+          tone={attention > 0 ? "signal" : "light"}
+        />
+        <Stat label="Personal details masked" value={costs?.pii_redactions ?? 0} note="Before AI calls" />
       </div>
 
-      <div className="flex flex-wrap items-center gap-3 rounded border border-slate-200 bg-white p-3">
+      <div className="kv-card flex flex-wrap items-center gap-3">
+        <span className="kv-label">Status</span>
         <ul className="flex flex-wrap gap-2 text-sm" aria-label="Provider status counts">
           {(["exhausted", "warn", "ok", "not_configured"] as UsageStatus[]).map((s) => (
-            <li key={s} className={`rounded px-2 py-0.5 text-xs font-semibold ring-1 ${statusBadgeClass(s)}`}>
+            <li
+              key={s}
+              className={`inline-flex h-6 items-center rounded-full px-2.5 font-mono text-[10.5px] uppercase tracking-wider ring-1 ${statusBadgeClass(s)}`}
+            >
               {STATUS_LABEL[s]}: {counts[s]}
             </li>
           ))}
           {counts.unknown > 0 && (
-            <li className={`rounded px-2 py-0.5 text-xs font-semibold ring-1 ${statusBadgeClass("unknown")}`}>
+            <li
+              className={`inline-flex h-6 items-center rounded-full px-2.5 font-mono text-[10.5px] uppercase tracking-wider ring-1 ${statusBadgeClass("unknown")}`}
+            >
               {STATUS_LABEL.unknown}: {counts.unknown}
             </li>
           )}
         </ul>
-        <div className="ml-auto flex items-center gap-3 text-xs text-slate-500">
-          <span>
-            {fetchedAt
-              ? `updated ${new Date(fetchedAt).toLocaleTimeString()} (${relativeTime(fetchedAt, now) ?? "just now"})`
-              : "not updated yet"}
-          </span>
-          <button
-            type="button"
-            onClick={onRefresh}
-            disabled={refreshing}
-            className="rounded border border-slate-300 px-3 py-1 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-          >
-            {refreshing ? "Refreshing…" : "Refresh"}
-          </button>
-        </div>
       </div>
 
-      {error && <p className="text-sm text-amber-800">API offline or unreachable: {error}</p>}
-      {loading && !data && <p className="text-sm text-slate-500">Loading usage…</p>}
-      {!loading && data && providers.length === 0 && <p className="text-sm text-slate-500">No providers reported.</p>}
+      {error && <Notice>API offline or unreachable: {error}</Notice>}
+      {loading && !data && <p className="text-sm text-mute">Loading usage…</p>}
+      {!loading && data && providers.length === 0 && <Empty>No providers reported.</Empty>}
 
       {groups.map((g) => (
-        <section key={g.category} className="space-y-3">
-          <h2 className="text-lg font-semibold">{g.label}</h2>
+        <Section key={g.category} title={g.label} label={`${g.providers.length} ${g.providers.length === 1 ? "provider" : "providers"}`}>
           <div className="grid gap-3 md:grid-cols-2">
             {g.providers.map((p) => (
               <ProviderCard key={p.id} p={p} now={now} />
             ))}
           </div>
-        </section>
+        </Section>
       ))}
 
-      <section className="space-y-3 rounded border border-slate-200 bg-white p-4">
-        <div className="space-y-1">
-          <h2 className="text-lg font-semibold">Model costs (last 31 days)</h2>
-          <p className="text-sm text-slate-700">{COST_NOTE}</p>
+      <Section title="Model costs" label="Last 31 days">
+        <div className="kv-card space-y-4">
+          <p className="text-sm leading-relaxed text-mute">{COST_NOTE}</p>
+          <CostSummary costs={costs} failed={costsError} />
         </div>
-        <CostSummary costs={costs} failed={costsError} />
-      </section>
+      </Section>
 
-      <section className="space-y-3 rounded border border-slate-200 bg-white p-4">
-        <div className="space-y-1">
-          <h2 className="text-lg font-semibold">Privacy guard</h2>
-          <p className="text-sm text-slate-700">{GUARD_EXPLAINER}</p>
-        </div>
+      <Section title="Privacy guard" label="Personal details">
+        <p className="text-sm leading-relaxed text-mute">{GUARD_EXPLAINER}</p>
         <GuardDemo />
-      </section>
+      </Section>
     </div>
   );
 }
@@ -175,53 +193,51 @@ export default function UsagePage() {
 function CostSummary({ costs, failed }: { costs: UsageCosts | null | undefined; failed: boolean }) {
   if (costs === undefined) {
     return (
-      <p className="text-sm text-slate-500">
-        {failed ? "Cost figures could not be loaded right now." : "Loading costs..."}
-      </p>
+      <p className="text-sm text-mute">{failed ? "Cost figures could not be loaded right now." : "Loading costs..."}</p>
     );
   }
   if (costs === null) {
-    return <p className="text-sm text-slate-500">Cost figures are not available from this version of the API yet.</p>;
+    return <p className="text-sm text-mute">Cost figures are not available from this version of the API yet.</p>;
   }
 
   const rate = typeof costs.usd_inr_rate === "number" ? costs.usd_inr_rate : 85;
   const providers = costs.by_provider ?? [];
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap gap-6 text-sm">
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-6">
         <div>
-          <p className="text-xs text-slate-500">Total (list price)</p>
-          <p className="text-xl font-semibold text-slate-900">
-            {formatInr(costs.cost_inr)} <span className="text-base font-normal text-slate-600">({formatUsd(costs.cost_usd)})</span>
+          <p className="kv-label">Total (list price)</p>
+          <p className="kv-h2 mt-1">
+            {formatInr(costs.cost_inr)} <span className="kv-serif text-mute">({formatUsd(costs.cost_usd)})</span>
           </p>
         </div>
         <div>
-          <p className="text-xs text-slate-500">Personal details masked</p>
-          <p className="text-xl font-semibold text-slate-900">{costs.pii_redactions ?? 0}</p>
+          <p className="kv-label">Personal details masked</p>
+          <p className="kv-h2 mt-1">{costs.pii_redactions ?? 0}</p>
         </div>
       </div>
 
       {providers.length === 0 ? (
-        <p className="text-sm text-slate-500">No AI calls in this period.</p>
+        <p className="text-sm text-mute">No AI calls in this period.</p>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="text-xs text-slate-500">
+        <div className="kv-inset overflow-x-auto p-2">
+          <table className="kv-table">
+            <thead>
               <tr>
-                <th className="py-1 pr-4 font-medium">Provider</th>
-                <th className="py-1 pr-4 font-medium">Requests</th>
-                <th className="py-1 pr-4 font-medium">Cost (USD)</th>
-                <th className="py-1 font-medium">Cost (INR)</th>
+                <th>Provider</th>
+                <th className="text-right">Requests</th>
+                <th className="text-right">Cost (USD)</th>
+                <th className="text-right">Cost (INR)</th>
               </tr>
             </thead>
             <tbody>
               {providers.map((p) => (
-                <tr key={p.provider} className="border-t border-slate-100 text-slate-800">
-                  <td className="py-1 pr-4">{p.provider}</td>
-                  <td className="py-1 pr-4">{p.requests}</td>
-                  <td className="py-1 pr-4">{formatUsd(p.cost_usd)}</td>
-                  <td className="py-1">{formatInr(p.cost_usd * rate)}</td>
+                <tr key={p.provider}>
+                  <td>{p.provider}</td>
+                  <td className="text-right tabular-nums">{p.requests}</td>
+                  <td className="text-right tabular-nums">{formatUsd(p.cost_usd)}</td>
+                  <td className="text-right tabular-nums">{formatInr(p.cost_usd * rate)}</td>
                 </tr>
               ))}
             </tbody>
@@ -238,19 +254,19 @@ function ProviderCard({ p, now }: { p: UsageProvider; now: number }) {
   const facts = liveFacts(p.live);
 
   return (
-    <article className="flex flex-col gap-3 rounded border border-slate-200 bg-white p-4">
+    <article className="kv-card flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-base font-semibold">{p.name}</h3>
-        <span className={`rounded px-2 py-0.5 text-xs font-semibold ring-1 ${statusBadgeClass(status)}`}>
+        <h3 className="kv-h3">{p.name}</h3>
+        <span
+          className={`inline-flex h-6 items-center rounded-full px-2.5 font-mono text-[10.5px] uppercase tracking-wider ring-1 ${statusBadgeClass(status)}`}
+        >
           {STATUS_LABEL[status]}
         </span>
-        {p.key_fingerprint && (
-          <span className="font-mono text-xs text-slate-500">Key ····{p.key_fingerprint}</span>
-        )}
+        {p.key_fingerprint && <span className="font-mono text-xs text-mute">Key ····{p.key_fingerprint}</span>}
       </div>
 
       {p.limits.length > 0 && (
-        <div className="space-y-3">
+        <div className="space-y-4">
           {p.limits.map((l, i) => (
             <LimitBar key={`${l.label}-${i}`} limit={l} now={now} />
           ))}
@@ -258,38 +274,38 @@ function ProviderCard({ p, now }: { p: UsageProvider; now: number }) {
       )}
 
       {facts.length > 0 && (
-        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
+        <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-1.5 text-xs">
           {facts.map((f) => (
             <div key={f.key} className="contents">
-              <dt className="text-slate-500">{f.key}</dt>
-              <dd className={f.isError ? "text-amber-800" : "text-slate-800"}>{f.value}</dd>
+              <dt className="kv-label">{f.key}</dt>
+              <dd className={f.isError ? "w-fit rounded bg-gold/30 px-1.5 py-0.5 text-ink" : "break-all text-ink"}>
+                {f.value}
+              </dd>
             </div>
           ))}
         </dl>
       )}
 
       {showHintBox ? (
-        p.rotate_hint && (
-          <p className="rounded border border-slate-200 bg-slate-50 p-2 text-xs text-slate-600">{p.rotate_hint}</p>
-        )
+        p.rotate_hint && <p className="kv-inset p-3 text-xs leading-relaxed text-mute">{p.rotate_hint}</p>
       ) : (
         p.rotate_hint && (
-          <details className="text-xs text-slate-500">
-            <summary className="cursor-pointer">Rotation hint</summary>
-            <p className="mt-1">{p.rotate_hint}</p>
+          <details className="text-xs text-mute">
+            <summary className="kv-label cursor-pointer">Rotation hint</summary>
+            <p className="mt-2 leading-relaxed">{p.rotate_hint}</p>
           </details>
         )
       )}
 
       {(p.docs_url || p.console_url) && (
-        <div className="flex flex-wrap gap-3 text-sm">
+        <div className="flex flex-wrap gap-4 text-sm">
           {p.docs_url && (
-            <a href={p.docs_url} target="_blank" rel="noopener noreferrer" className="text-blue-700 underline">
+            <a href={p.docs_url} target="_blank" rel="noopener noreferrer" className="kv-link">
               Docs
             </a>
           )}
           {p.console_url && (
-            <a href={p.console_url} target="_blank" rel="noopener noreferrer" className="text-blue-700 underline">
+            <a href={p.console_url} target="_blank" rel="noopener noreferrer" className="kv-link">
               Console
             </a>
           )}
@@ -304,13 +320,13 @@ function LimitBar({ limit, now }: { limit: UsageLimit; now: number }) {
   const reset = relativeTime(limit.reset_at, now);
   const shown = pct === null ? null : Math.round(pct);
   return (
-    <div className="space-y-1">
-      <div className="flex flex-wrap justify-between gap-x-2 text-xs">
-        <span className="font-medium text-slate-700">{limit.label}</span>
-        <span className="text-slate-600">{formatLimitText(limit)}</span>
+    <div className="space-y-1.5">
+      <div className="flex flex-wrap justify-between gap-x-3 gap-y-0.5 text-xs">
+        <span className="font-medium text-ink">{limit.label}</span>
+        <span className="text-mute">{formatLimitText(limit)}</span>
       </div>
       {pct === null ? (
-        <p className="text-[11px] text-slate-500">no data yet</p>
+        <p className="text-[11px] text-mute">no data yet</p>
       ) : (
         <div
           role="progressbar"
@@ -319,12 +335,12 @@ function LimitBar({ limit, now }: { limit: UsageLimit; now: number }) {
           aria-valuemax={100}
           aria-valuenow={shown ?? 0}
           aria-valuetext={`${shown}% used`}
-          className="h-2 w-full overflow-hidden rounded bg-slate-200"
+          className="h-2 w-full overflow-hidden rounded-full bg-ink/8"
         >
-          <div className={`h-full ${barColour(pct)}`} style={{ width: `${pct}%` }} />
+          <div className={`h-full rounded-full ${barColour(pct)}`} style={{ width: `${pct}%` }} />
         </div>
       )}
-      {reset && <p className="text-[11px] text-slate-500">reset {reset}</p>}
+      {reset && <p className="text-[11px] text-mute">reset {reset}</p>}
     </div>
   );
 }

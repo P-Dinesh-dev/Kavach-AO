@@ -74,7 +74,7 @@ export default function LoginPage() {
 
   return (
     <div className={`${FULL_BLEED} grid place-items-center bg-ink px-5 py-10 text-paper`}>
-      <UiSwitch current="2" className="absolute right-4 top-4 text-paper" />
+      <UiSwitch current="2" className="absolute right-4 top-4" />
       <div className="kv-rise flex w-full max-w-[380px] flex-col items-center gap-7 text-center">
         <div className="flex flex-col items-center gap-3">
           <Wordmark className="text-paper" />

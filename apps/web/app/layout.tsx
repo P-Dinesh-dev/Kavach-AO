@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 import AuthGate from "@/components/AuthGate";
 import Nav, { Rail } from "@/components/Nav";
-import NavV1 from "@/components/v1/Nav";
+import NavV1, { Rail as RailV1 } from "@/components/v1/Nav";
 import { UI_COOKIE, parseUi } from "@/lib/uiVersion";
 import "./globals.css";
 
@@ -16,14 +16,19 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const ui = parseUi((await cookies()).get(UI_COOKIE)?.value);
 
   if (ui === "1") {
-    // The original dashboard, exactly as it was before the redesign (pages live in app/v1).
+    // UI 1: the first VIVAKTI-style design (commit 930c47c); its pages live in app/v1.
     return (
       <html lang="en" className="ui-v1 h-full">
-        <body className="flex min-h-full flex-col bg-slate-50 text-slate-900">
-          <NavV1 />
-          <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 p-4">
-            <AuthGate>{children}</AuthGate>
-          </main>
+        <body className="min-h-full bg-paper text-ink">
+          <div className="flex min-h-screen">
+            <RailV1 />
+            <div className="flex min-w-0 flex-1 flex-col">
+              <NavV1 />
+              <main className="mx-auto w-full max-w-[1320px] flex-1 space-y-8 px-4 py-6 md:px-8 md:py-10">
+                <AuthGate>{children}</AuthGate>
+              </main>
+            </div>
+          </div>
         </body>
       </html>
     );

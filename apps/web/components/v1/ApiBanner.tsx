@@ -1,17 +1,18 @@
 import type { ConnectionStatus } from "@/lib/api";
 import { API } from "@/lib/api";
+import { Notice } from "@/components/v1/ui";
 
 export default function ApiBanner({ status }: { status: ConnectionStatus }) {
   if (status === "open") return null;
   if (status === "finished") {
-    return <p className="text-sm text-slate-500">Scan finished. Showing the full recording.</p>;
+    return <p className="kv-label">Scan finished. Showing the full recording.</p>;
   }
   if (status === "closed") {
     return (
-      <div className="rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+      <Notice>
         API offline ({API}). Retrying the live connection every few seconds. The page still works.
-      </div>
+      </Notice>
     );
   }
-  return <p className="text-sm text-slate-500">Connecting to live feed...</p>;
+  return <p className="kv-label">Connecting to live feed...</p>;
 }

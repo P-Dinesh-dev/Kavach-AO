@@ -17,8 +17,8 @@ export default function UiSwitch({ current, className = "" }: { current: UiVersi
     <div
       role="group"
       aria-label="Dashboard design"
-      className={`inline-flex items-center gap-1 rounded-full p-1 text-[11px] font-semibold ${className}`}
-      style={{ background: "rgba(127,127,127,.16)" }}
+      className={`inline-flex items-center gap-1 rounded-full p-1 text-[11px] font-semibold shadow-[0_6px_18px_-8px_rgba(5,5,6,.6)] ${className}`}
+      style={{ background: "#edebe6", color: "#050506", boxShadow: "inset 0 0 0 1px rgba(5,5,6,.12)" }}
     >
       <span className="px-2 font-mono text-[10px] uppercase tracking-[0.14em] opacity-70">UI</span>
       {(["1", "2"] as const).map((v) => (

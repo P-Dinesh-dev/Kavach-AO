@@ -2,15 +2,17 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { LevelBadge } from "@/components/v1/Badges";
+import { Notice, PageHead, Section, Stat } from "@/components/v1/ui";
 import { errorMessage, evidenceUrl, getScan, getWatchlist, listScans, reportUrl } from "@/lib/api";
 import { buildEvidence, siteKey, type SiteEvidence, type SpamUrl, type UrlStatus } from "@/lib/evidence";
 import type { ScanDetail } from "@/lib/types";
 
 const STATUS_STYLE: Record<UrlStatus, { label: string; cls: string }> = {
-  confirmed: { label: "Confirmed live", cls: "bg-red-100 text-red-800" },
-  indexed_live: { label: "Indexed, live", cls: "bg-orange-100 text-orange-800" },
-  indexed: { label: "Indexed, gone", cls: "bg-slate-100 text-slate-600" },
-  suspect: { label: "Suspect (not checked live yet)", cls: "bg-amber-100 text-amber-800" },
+  confirmed: { label: "Confirmed live", cls: "bg-signal text-ink" },
+  indexed_live: { label: "Indexed, live", cls: "bg-signal-soft text-signal" },
+  indexed: { label: "Indexed, gone", cls: "bg-ink/5 text-mute" },
+  suspect: { label: "Suspect (not checked live yet)", cls: "bg-gold/30 text-ink" },
 };
 
 function shotLabel(path: string): string {
@@ -25,7 +27,7 @@ function CopyButton({ text }: { text: string }) {
   return (
     <button
       type="button"
-      className="shrink-0 rounded border border-slate-300 px-1.5 text-[11px] text-slate-600 hover:bg-slate-100"
+      className="kv-btn kv-btn-ghost kv-btn-sm shrink-0"
       onClick={() => {
         void navigator.clipboard?.writeText(text).then(() => {
           setDone(true);
@@ -41,17 +43,17 @@ function CopyButton({ text }: { text: string }) {
 function UrlRow({ u, hiding }: { u: SpamUrl; hiding: boolean }) {
   const s = STATUS_STYLE[u.status];
   return (
-    <li className="flex flex-col gap-0.5 border-t border-slate-100 py-1.5 first:border-t-0">
+    <li className="flex flex-col gap-1 border-t border-line py-2 first:border-t-0">
       <div className="flex items-start gap-2">
-        <span className={`shrink-0 rounded px-1.5 text-[11px] font-medium ${s.cls}`}>{s.label}</span>
+        <span className={`kv-chip shrink-0 ${s.cls}`}>{s.label}</span>
         {/* Plain text on purpose: on a phone, many of these redirect to betting sites. */}
-        <code className="min-w-0 flex-1 break-all text-xs text-slate-800">{u.url}</code>
+        <code className="min-w-0 flex-1 break-all font-mono text-xs text-ink">{u.url}</code>
         <CopyButton text={u.url} />
       </div>
-      <div className="pl-1 text-[11px] text-slate-500">
+      <div className="pl-1 text-[11.5px] text-mute">
         {u.title ? <span className="italic">&ldquo;{u.title}&rdquo; · </span> : null}
         {u.what} ·{" "}
-        <Link href={`/scan/${u.scanId}/verdict`} className="underline">
+        <Link href={`/scan/${u.scanId}/verdict`} className="kv-link">
           source scan
         </Link>
         {hiding && u.status === "indexed_live" && !u.views && (
@@ -63,9 +65,7 @@ function UrlRow({ u, hiding }: { u: SpamUrl; hiding: boolean }) {
           {u.views.map((v) => (
             <span
               key={v}
-              className={`rounded px-1.5 text-[11px] ${
-                /spam page|sent to/.test(v) ? "bg-red-50 text-red-800" : "bg-slate-100 text-slate-600"
-              }`}
+              className={`kv-chip ${/spam page|sent to/.test(v) ? "bg-signal-soft text-signal" : "bg-ink/5 text-mute"}`}
             >
               {v}
             </span>
@@ -79,7 +79,7 @@ function UrlRow({ u, hiding }: { u: SpamUrl; hiding: boolean }) {
 // Plain-language explanation for sites that hide their spam from ordinary visitors.
 function HidingNote() {
   return (
-    <div className="space-y-1 rounded border border-red-200 bg-red-50 p-3 text-sm text-red-900">
+    <div className="space-y-1 rounded-xl border border-signal/40 bg-signal-soft p-4 text-sm text-ink">
       <p className="font-semibold">Why these links show &ldquo;404 Not Found&rdquo; when you open them</p>
       <p>
         The hacker planted fake betting pages under this site&rsquo;s name. The site shows them only to Google, so Google
@@ -96,30 +96,29 @@ function SiteCard({ site }: { site: SiteEvidence }) {
     acc[u.status] = (acc[u.status] ?? 0) + 1;
     return acc;
   }, {});
-  const badge = site.confirmed
-    ? "bg-red-600 text-white"
-    : site.level === "amber"
-      ? "bg-amber-500 text-white"
-      : site.level === "green"
-        ? "bg-emerald-600 text-white"
-        : "bg-amber-100 text-amber-800";
-  const badgeText = site.confirmed
-    ? `CONFIRMED HACKED${site.risk != null ? ` · ${site.risk}` : ""}`
-    : site.latestScanId
-      ? `${String(site.level).toUpperCase()}${site.risk != null ? ` · ${site.risk}` : ""}`
-      : "SUSPECT · not scanned yet";
 
   return (
-    <section className="space-y-3 rounded border border-slate-200 bg-white p-4">
+    <section className="kv-card space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="font-mono text-base font-semibold">{site.host}</h3>
-        <span className={`rounded px-2 py-0.5 text-xs font-semibold ${badge}`}>{badgeText}</span>
-        {site.lab && <span className="rounded bg-slate-200 px-2 py-0.5 text-xs">lab test site</span>}
+        <h3 className="kv-h3 break-all">{site.host}</h3>
+        {site.confirmed ? (
+          <span className="kv-chip bg-signal text-ink">
+            Confirmed hacked{site.risk != null ? ` · ${site.risk}` : ""}
+          </span>
+        ) : site.latestScanId ? (
+          <>
+            <LevelBadge level={site.level === "suspect" ? null : site.level} />
+            {site.risk != null && <span className="kv-chip">Risk {site.risk}</span>}
+          </>
+        ) : (
+          <span className="kv-chip bg-gold/30 text-ink">Suspect · not scanned yet</span>
+        )}
+        {site.lab && <span className="kv-chip">lab test site</span>}
         <CopyButton text={site.host} />
       </div>
-      {site.headline && <p className="text-sm text-slate-700">{site.headline}</p>}
+      {site.headline && <p className="text-sm text-ink">{site.headline}</p>}
       {site.hidesFromVisitors && <HidingNote />}
-      <p className="text-xs text-slate-500">
+      <p className="text-xs text-mute">
         {site.urls.length} URL{site.urls.length === 1 ? "" : "s"}:{" "}
         {(Object.keys(STATUS_STYLE) as UrlStatus[])
           .filter((k) => counts[k])
@@ -128,24 +127,29 @@ function SiteCard({ site }: { site: SiteEvidence }) {
         {site.scanIds.length > 0 && ` · ${site.scanIds.length} scan${site.scanIds.length === 1 ? "" : "s"}`}
       </p>
       {site.subdomains.length > 1 && (
-        <p className="text-xs text-slate-600">
+        <p className="text-xs text-mute">
           Spread over {site.subdomains.length} sites of {site.host}:{" "}
           {site.subdomains.map((d) => `${d.host} (${d.urls})`).join(", ")}
         </p>
       )}
 
       {site.latestScanId && (
-        <div className="flex flex-wrap gap-3 text-sm">
-          <Link href={`/scan/${site.latestScanId}/verdict`} className="text-blue-700 underline">
+        <div className="flex flex-wrap gap-2">
+          <Link href={`/scan/${site.latestScanId}/verdict`} className="kv-btn kv-btn-ghost kv-btn-sm">
             Verdict
           </Link>
-          <Link href={`/scan/${site.latestScanId}`} className="text-blue-700 underline">
+          <Link href={`/scan/${site.latestScanId}`} className="kv-btn kv-btn-ghost kv-btn-sm">
             Theatre
           </Link>
-          <a href={reportUrl(site.latestScanId, "html")} target="_blank" rel="noopener noreferrer" className="text-blue-700 underline">
+          <a
+            href={reportUrl(site.latestScanId, "html")}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="kv-btn kv-btn-ghost kv-btn-sm"
+          >
             HTML report (EN + Telugu)
           </a>
-          <a href={reportUrl(site.latestScanId, "zip")} className="text-blue-700 underline">
+          <a href={reportUrl(site.latestScanId, "zip")} className="kv-btn kv-btn-ghost kv-btn-sm">
             Evidence pack (.zip, with draft CERT-In email)
           </a>
         </div>
@@ -156,8 +160,12 @@ function SiteCard({ site }: { site: SiteEvidence }) {
           {site.screenshots.slice(0, 6).map((p) => (
             <a key={p} href={evidenceUrl(p)} target="_blank" rel="noopener noreferrer" className="block">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={evidenceUrl(p)} alt={shotLabel(p)} className="aspect-video w-full rounded border border-slate-200 object-cover object-top" />
-              <span className="text-[11px] text-slate-500">{shotLabel(p)}</span>
+              <img
+                src={evidenceUrl(p)}
+                alt={shotLabel(p)}
+                className="aspect-video w-full rounded-xl border border-line object-cover object-top"
+              />
+              <span className="text-[11px] text-mute">{shotLabel(p)}</span>
             </a>
           ))}
         </div>
@@ -165,12 +173,14 @@ function SiteCard({ site }: { site: SiteEvidence }) {
 
       {site.urls.length > 0 && (
         <details open={site.confirmed && !site.lab}>
-          <summary className="cursor-pointer text-sm font-medium">Spam URLs ({site.urls.length})</summary>
-          <ul className="mt-2">
-            {site.urls.map((u) => (
-              <UrlRow key={u.url} u={u} hiding={site.hidesFromVisitors} />
-            ))}
-          </ul>
+          <summary className="kv-label cursor-pointer text-ink">Spam URLs ({site.urls.length})</summary>
+          <div className="kv-inset mt-3 max-h-80 overflow-y-auto p-2">
+            <ul>
+              {site.urls.map((u) => (
+                <UrlRow key={u.url} u={u} hiding={site.hidesFromVisitors} />
+              ))}
+            </ul>
+          </div>
         </details>
       )}
     </section>
@@ -217,82 +227,74 @@ export default function EvidencePage() {
   const totalUrls = real.reduce((n, s) => n + s.urls.length, 0);
 
   return (
-    <div className="space-y-6">
-      <div className="space-y-1">
-        <h1 className="text-2xl font-semibold">Evidence</h1>
-        <p className="text-sm text-slate-600">
-          Everything Kavach has found so far: every site, every spam URL, screenshots and evidence packs.
-        </p>
-        <p className="rounded border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900">
-          URLs are shown as text, not links: on a phone, many of them redirect to betting sites. Nothing here has been
-          reported to CERT-In; the draft email is inside each evidence pack.
-        </p>
-      </div>
+    <div className="space-y-8">
+      <PageHead
+        eyebrow="Evidence"
+        title="Everything Kavach found"
+        lede="Everything Kavach has found so far: every site, every spam URL, screenshots and evidence packs."
+      />
+      <Notice>
+        URLs are shown as text, not links: on a phone, many of them redirect to betting sites. Nothing here has been
+        reported to CERT-In; the draft email is inside each evidence pack.
+      </Notice>
 
-      {error && <p className="text-sm text-amber-800">API offline or unreachable: {error}</p>}
-      {loading && <p className="text-sm text-slate-500">Loading all scans…</p>}
+      {error && <Notice>API offline or unreachable: {error}</Notice>}
+      {loading && <p className="text-sm text-mute">Loading all scans…</p>}
       {!loading && missing > 0 && (
-        <p className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
+        <Notice>
           {missing} scan{missing === 1 ? "" : "s"} could not be loaded, so the numbers below are incomplete.{" "}
-          <button type="button" className="underline" onClick={() => {
+          <button
+            type="button"
+            className="kv-link font-semibold"
+            onClick={() => {
               setLoading(true);
               setReload((n) => n + 1);
-            }}>
+            }}
+          >
             Try again
           </button>
-        </p>
+        </Notice>
       )}
 
       {!loading && (
-        <dl className="grid grid-cols-2 gap-2 text-sm md:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <Stat label="Confirmed hacked sites" value={confirmed.length} />
           <Stat label="Suspect sites (not scanned yet)" value={suspects.filter((s) => !s.latestScanId).length} />
-          <Stat label="Spam URLs found" value={totalUrls} />
+          <Stat label="Spam URLs found" value={totalUrls} tone="ink" />
           <Stat label="Scans run" value={scans.length} />
-        </dl>
-      )}
-
-      {confirmed.length > 0 && (
-        <div className="space-y-3">
-          <h2 className="text-lg font-semibold">Confirmed hacked sites</h2>
-          {confirmed.map((s) => (
-            <SiteCard key={s.host} site={s} />
-          ))}
         </div>
       )}
 
+      {confirmed.length > 0 && (
+        <Section label="Confirmed" title="Confirmed hacked sites">
+          {confirmed.map((s) => (
+            <SiteCard key={s.host} site={s} />
+          ))}
+        </Section>
+      )}
+
       {suspects.length > 0 && (
-        <div className="space-y-3">
-          <h2 className="text-lg font-semibold">Other sites</h2>
-          <p className="text-xs text-slate-500">
+        <Section label="Other" title="Other sites">
+          <p className="text-xs text-mute">
             &ldquo;Suspect&rdquo; sites were flagged by Hunter from Google results only. A full scan (Scan page) checks
             them live before anything is called hacked.
           </p>
           {suspects.map((s) => (
             <SiteCard key={s.host} site={s} />
           ))}
-        </div>
+        </Section>
       )}
 
       {lab.length > 0 && (
-        <details>
-          <summary className="cursor-pointer text-lg font-semibold">Lab tests ({lab.length})</summary>
-          <div className="mt-3 space-y-3">
+        <details className="kv-card">
+          <summary className="kv-h3 cursor-pointer">Lab tests ({lab.length})</summary>
+          <div className="mt-4 space-y-4">
             {lab.map((s) => (
               <SiteCard key={s.host} site={s} />
             ))}
           </div>
         </details>
       )}
-    </div>
-  );
-}
-
-function Stat({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="rounded border border-slate-200 bg-white p-2">
-      <dt className="text-xs text-slate-500">{label}</dt>
-      <dd className="text-xl font-semibold">{value}</dd>
     </div>
   );
 }

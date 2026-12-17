@@ -12,13 +12,13 @@ export default function ThreeTruths({ shots }: { shots: EvidenceItem[] }) {
       {PROFILES.map((p) => {
         const shot = [...shots].reverse().find((s) => s.profile === p);
         return (
-          <figure key={p} className="flex flex-col gap-1 rounded border border-slate-200 bg-white p-2">
-            <figcaption className="text-sm font-semibold">{PROFILE_LABELS[p]}</figcaption>
+          <figure key={p} className="kv-card flex flex-col gap-3 p-3">
+            <figcaption className="kv-label">{PROFILE_LABELS[p]}</figcaption>
             {shot ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={evidenceUrl(shot.path)} alt={`${PROFILE_LABELS[p]} view`} className="w-full rounded" />
+              <img src={evidenceUrl(shot.path)} alt={`${PROFILE_LABELS[p]} view`} className="w-full rounded-xl border border-line" />
             ) : (
-              <div className="flex aspect-video items-center justify-center rounded bg-slate-100 text-xs text-slate-400">
+              <div className="kv-inset flex aspect-video items-center justify-center p-3 text-center text-xs text-mute">
                 No screenshot for this profile
               </div>
             )}

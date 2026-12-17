@@ -27,18 +27,18 @@ const STYLE: StyleSpecification = {
     },
   },
   layers: [
-    { id: "background", type: "background", paint: { "background-color": "#e0f2fe" } },
+    { id: "background", type: "background", paint: { "background-color": "#e4e1da" } },
     {
       id: "india-fill",
       type: "fill",
       source: BOUNDARY_SOURCE,
-      paint: { "fill-color": "#ffffff" },
+      paint: { "fill-color": "#edebe6" },
     },
     {
       id: "india-outline",
       type: "line",
       source: BOUNDARY_SOURCE,
-      paint: { "line-color": "#64748b", "line-width": 1 },
+      paint: { "line-color": "#6b6962", "line-width": 1 },
     },
   ],
 };
@@ -92,14 +92,14 @@ export default function IndiaMap({ points, height = 420 }: { points: MapPoint[];
             ["linear"],
             ["get", "rate"],
             0,
-            "#16a34a",
+            "#2f8f5b",
             0.05,
-            "#eab308",
+            "#ffb443",
             0.2,
-            "#dc2626",
+            "#ff4f1a",
           ],
           "circle-opacity": 0.75,
-          "circle-stroke-color": "#ffffff",
+          "circle-stroke-color": "#050506",
           "circle-stroke-width": 1,
         },
       });
@@ -145,14 +145,14 @@ export default function IndiaMap({ points, height = 420 }: { points: MapPoint[];
       <div
         ref={containerRef}
         style={{ height }}
-        className="w-full overflow-hidden rounded border border-slate-200 bg-slate-100"
+        className="kv-inset w-full overflow-hidden"
         role="img"
         aria-label="Map of India with one circle per state, sized by pages scanned and coloured by share compromised"
       />
-      <p className="text-xs text-slate-500">
+      <p className="text-[12.5px] text-mute">
         Circle size: pages scanned. Colour: share compromised (green low, red high). Click a circle for numbers.
       </p>
-      <p className="text-xs text-slate-400">{BOUNDARY_ATTRIBUTION}</p>
+      <p className="text-[11px] text-mute">{BOUNDARY_ATTRIBUTION}</p>
     </div>
   );
 }

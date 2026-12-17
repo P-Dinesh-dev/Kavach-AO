@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Notice } from "@/components/v1/ui";
 import { errorMessage } from "@/lib/api";
 import { getOwnership, verifyOwnership, type Ownership, type VerifyResult } from "@/lib/watchlist";
 
@@ -18,12 +19,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   }
 
   return (
-    <button
-      type="button"
-      onClick={onCopy}
-      className="rounded border border-slate-300 px-2 py-1 text-xs text-slate-700 hover:bg-slate-50"
-      aria-label={`Copy ${label}`}
-    >
+    <button type="button" onClick={onCopy} className="kv-btn kv-btn-ghost kv-btn-sm" aria-label={`Copy ${label}`}>
       {copied ? "Copied" : "Copy"}
     </button>
   );
@@ -73,61 +69,74 @@ export default function OwnershipPanel({ domain, onVerified }: { domain: string;
   const verified = result?.verified ?? info?.verified ?? false;
 
   return (
-    <div className="space-y-3 rounded border border-slate-200 bg-slate-50 p-3 text-sm">
-      <h3 className="font-semibold">Owner verification: {domain}</h3>
+    <div className="kv-card space-y-4 text-sm">
+      <h3 className="kv-h3">Owner verification: {domain}</h3>
 
-      {loadError && <p className="text-amber-800">Could not load the record: {loadError}</p>}
-      {!loadError && !info && <p className="text-slate-500">Loading...</p>}
+      {loadError && <Notice>Could not load the record: {loadError}</Notice>}
+      {!loadError && !info && <p className="text-mute">Loading...</p>}
 
       {info && verified && (
-        <p className="rounded border border-green-300 bg-green-50 p-2 text-green-900">
+        <p className="rounded-xl border border-ok/50 bg-ok/10 p-3 text-ink">
           Owner verified. The site&apos;s own team has confirmed this domain.
         </p>
       )}
 
       {info && !verified && (
-        <>
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void onCheck();
+          }}
+        >
           <p>Ask the site&apos;s IT team to add this DNS TXT record, then press Check.</p>
-          <dl className="space-y-2">
-            <div>
-              <dt className="text-xs text-slate-500">Record name</dt>
+          <dl className="grid gap-4">
+            <div className="space-y-1.5">
+              <dt className="kv-label">Record name</dt>
               <dd className="flex flex-wrap items-center gap-2">
-                <code className="break-all rounded bg-white px-2 py-1 font-mono text-xs">{info.record_name}</code>
+                <input
+                  readOnly
+                  value={info.record_name}
+                  aria-label="Record name"
+                  onFocus={(e) => e.currentTarget.select()}
+                  className="kv-input min-w-0 flex-1 font-mono text-xs"
+                />
                 <CopyButton text={info.record_name} label="record name" />
               </dd>
             </div>
-            <div>
-              <dt className="text-xs text-slate-500">Record value</dt>
+            <div className="space-y-1.5">
+              <dt className="kv-label">Record value</dt>
               <dd className="flex flex-wrap items-center gap-2">
-                <code className="break-all rounded bg-white px-2 py-1 font-mono text-xs">{info.record_value}</code>
+                <input
+                  readOnly
+                  value={info.record_value}
+                  aria-label="Record value"
+                  onFocus={(e) => e.currentTarget.select()}
+                  className="kv-input min-w-0 flex-1 font-mono text-xs"
+                />
                 <CopyButton text={info.record_value} label="record value" />
               </dd>
             </div>
           </dl>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-mute">
             The value is a random code. It does not give Kavach any access to the site. DNS changes can take a few
             hours to show up, so press Check again later if needed.
           </p>
-          <button
-            type="button"
-            onClick={onCheck}
-            disabled={checking}
-            className="rounded bg-slate-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
-          >
+          <button type="submit" disabled={checking} className="kv-btn">
             {checking ? "Checking..." : "Check"}
           </button>
-        </>
+        </form>
       )}
 
       {result && !result.verified && (
-        <div className="space-y-1 rounded border border-amber-300 bg-amber-50 p-2 text-amber-900">
+        <Notice>
           <p>Not found yet. {result.detail}</p>
           {result.found.length > 0 && (
             <p className="break-all font-mono text-xs">Found TXT values: {result.found.join(" | ")}</p>
           )}
-        </div>
+        </Notice>
       )}
-      {checkError && <p className="text-red-700">Check failed: {checkError}</p>}
+      {checkError && <p className="font-medium text-signal">Check failed: {checkError}</p>}
     </div>
   );
 }

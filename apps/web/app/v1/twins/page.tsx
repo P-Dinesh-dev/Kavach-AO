@@ -2,10 +2,17 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { Empty, Notice, PageHead, Section } from "@/components/v1/ui";
 import { errorMessage, getLookalikes } from "@/lib/api";
 import { formatDateTime } from "@/lib/v1/format";
 import { cleanDomain, similarityPercent, startTwins } from "@/lib/twins";
 import type { LookalikeRow } from "@/lib/types";
+
+// A look-alike reads as likely phishing when its verdict says so, or it copies the name very closely.
+function isLikelyPhishing(r: LookalikeRow): boolean {
+  // Only the agent's own verdict decides this; similarity alone is not evidence of phishing.
+  return /phish|spoof|fake/i.test(r.verdict ?? "");
+}
 
 export default function TwinsPage() {
   const [rows, setRows] = useState<LookalikeRow[] | null>(null);
@@ -60,86 +67,90 @@ export default function TwinsPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <div className="space-y-1">
-        <h1 className="text-2xl font-semibold">Lookalikes</h1>
-        <p className="text-sm text-slate-600">Look-alike domains copy an official site&rsquo;s name to fool people.</p>
-      </div>
+    <div className="space-y-8">
+      <PageHead
+        eyebrow="Lookalikes"
+        title="Domains copying official sites"
+        lede="Look-alike domains copy an official site’s name to fool people."
+      />
 
-      <form onSubmit={onSubmit} className="max-w-xl space-y-3 rounded border border-slate-200 bg-white p-4">
-        <label className="block text-sm">
-          <span className="mb-1 block font-medium">Check look-alikes for a site</span>
+      <form onSubmit={onSubmit} className="kv-card max-w-xl space-y-4">
+        <label className="block space-y-2">
+          <span className="kv-label block">Check look-alikes for a site</span>
           <input
             value={domain}
             onChange={(e) => setDomain(e.target.value)}
             placeholder="example.gov.in"
-            className="w-full rounded border border-slate-300 p-2 text-sm"
+            className="kv-input font-mono"
           />
         </label>
-        <button
-          type="submit"
-          disabled={busy}
-          className="rounded bg-slate-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-        >
+        <button type="submit" disabled={busy} className="kv-btn kv-btn-signal">
           {busy ? "Starting..." : "Start Twin Hunter"}
         </button>
-        {formError && <p className="text-sm text-red-700">{formError}</p>}
+        {formError && <p className="text-sm text-signal">{formError}</p>}
         {scanId && (
-          <p className="text-sm text-emerald-800">
-            Started. <Link href={`/scan/${encodeURIComponent(scanId)}`} className="underline">Follow the run</Link>.
+          <p className="text-sm text-ok">
+            Started. <Link href={`/scan/${encodeURIComponent(scanId)}`} className="kv-link">Follow the run</Link>.
           </p>
         )}
       </form>
 
-      <div className="space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-semibold">Found so far</h2>
-          <button
-            type="button"
-            onClick={() => void loadRows()}
-            className="rounded border border-slate-300 px-3 py-1 text-sm text-slate-700 hover:bg-slate-50"
-          >
+      <Section
+        label="Results"
+        title="Found so far"
+        aside={
+          <button type="button" onClick={() => void loadRows()} className="kv-btn kv-btn-ghost kv-btn-sm">
             Refresh
           </button>
-        </div>
-
-        {error && <p className="text-sm text-amber-800">API offline or unreachable: {error}</p>}
-        {!error && rows === null && <p className="text-sm text-slate-500">Loading...</p>}
-        {rows && rows.length === 0 && <p className="text-sm text-slate-400">No look-alike domains found yet.</p>}
+        }
+      >
+        {error && <Notice>API offline or unreachable: {error}</Notice>}
+        {!error && rows === null && <p className="kv-label">Loading...</p>}
+        {rows && rows.length === 0 && <Empty>No look-alike domains found yet.</Empty>}
 
         {rows && rows.length > 0 && (
-          <div className="overflow-x-auto rounded border border-slate-200 bg-white p-3">
-            <table className="w-full border-collapse text-sm">
+          <div className="kv-card overflow-x-auto p-2">
+            <table className="kv-table">
               <thead>
-                <tr className="border-b border-slate-200 text-left text-xs text-slate-500">
-                  <th className="py-1 pr-2">Domain</th>
-                  <th className="py-1 pr-2">Looks like</th>
-                  <th className="py-1 pr-2">Similarity</th>
-                  <th className="py-1 pr-2">Age</th>
-                  <th className="py-1 pr-2">Verdict</th>
-                  <th className="py-1">First seen</th>
+                <tr>
+                  <th>Domain</th>
+                  <th>Looks like</th>
+                  <th>Risk score</th>
+                  <th>Age</th>
+                  <th>Verdict</th>
+                  <th>First seen</th>
                 </tr>
               </thead>
               <tbody>
-                {rows.map((r) => (
-                  <tr key={r.domain} className="border-b border-slate-100 align-top">
-                    <td className="py-1 pr-2 break-all font-mono">{r.domain}</td>
-                    <td className="py-1 pr-2 break-all font-mono">{r.resembles}</td>
-                    <td className="py-1 pr-2 whitespace-nowrap">
-                      {typeof r.similarity === "number" ? `${similarityPercent(r.similarity)}%` : "-"}
-                    </td>
-                    <td className="py-1 pr-2 whitespace-nowrap">
-                      {r.age_days == null ? "-" : `${r.age_days} day${r.age_days === 1 ? "" : "s"}`}
-                    </td>
-                    <td className="py-1 pr-2">{r.verdict || "-"}</td>
-                    <td className="py-1 whitespace-nowrap">{formatDateTime(r.first_seen)}</td>
-                  </tr>
-                ))}
+                {rows.map((r) => {
+                  const likely = isLikelyPhishing(r);
+                  const score = typeof r.similarity === "number" ? similarityPercent(r.similarity) : null;
+                  return (
+                    <tr key={r.domain}>
+                      <td className="break-all font-mono">{r.domain}</td>
+                      <td className="break-all font-mono">{r.resembles}</td>
+                      <td className="whitespace-nowrap">
+                        {score === null ? (
+                          "-"
+                        ) : (
+                          <span className={`kv-chip ${likely ? "bg-signal text-ink" : ""}`}>
+                            {score}% similar
+                          </span>
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap">
+                        {r.age_days == null ? "-" : `${r.age_days} day${r.age_days === 1 ? "" : "s"}`}
+                      </td>
+                      <td className={likely ? "font-medium text-signal" : ""}>{r.verdict || "-"}</td>
+                      <td className="whitespace-nowrap">{formatDateTime(r.first_seen)}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         )}
-      </div>
+      </Section>
     </div>
   );
 }
