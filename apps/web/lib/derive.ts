@@ -170,6 +170,8 @@ export interface AgentStats {
   lastFinding: string | null;
   /** Events per slice of the whole scan's timeline (same slices for every agent). */
   activity: number[];
+  /** Latest screenshot per visitor profile (googlebot, desktop, mobile_google), in that order. */
+  shots: { path: string; profile: string; label: string }[];
 }
 
 function num(v: unknown): number {
@@ -180,8 +182,9 @@ export function agentStats(events: Event[], name: string, slices = 28): AgentSta
   const s: AgentStats = {
     events: 0, steps: 0, toolCalls: 0, llmCalls: 0, tokens: 0, findings: 0, topSeverity: 0,
     screenshots: 0, pages: 0, piiMasked: 0, firstTs: null, lastTs: null, url: null, profile: null,
-    lastTool: null, lastModel: null, lastFinding: null, activity: new Array(slices).fill(0),
+    lastTool: null, lastModel: null, lastFinding: null, activity: new Array(slices).fill(0), shots: [],
   };
+  const byProfile = new Map<string, { path: string; profile: string; label: string }>();
   const times = events.map((e) => new Date(e.ts).getTime()).filter((t) => !Number.isNaN(t));
   const t0 = times.length ? Math.min(...times) : 0;
   const span = times.length ? Math.max(1, Math.max(...times) - t0) : 1;
@@ -213,6 +216,11 @@ export function agentStats(events: Event[], name: string, slices = 28): AgentSta
       case "screenshot":
         s.screenshots += 1;
         s.profile = str(e.data.profile) ?? s.profile;
+        {
+          const path = str(e.data.path);
+          const profile = str(e.data.profile) ?? "other";
+          if (path) byProfile.set(profile, { path, profile, label: str(e.data.label) ?? profile });
+        }
         break;
       case "navigate":
         s.pages += 1;
@@ -227,5 +235,11 @@ export function agentStats(events: Event[], name: string, slices = 28): AgentSta
       }
     }
   }
+  const order = ["googlebot", "desktop", "mobile_google"];
+  s.shots = [...byProfile.values()].sort((a, b) => {
+    const ia = order.indexOf(a.profile);
+    const ib = order.indexOf(b.profile);
+    return (ia === -1 ? 9 : ia) - (ib === -1 ? 9 : ib);
+  });
   return s;
 }

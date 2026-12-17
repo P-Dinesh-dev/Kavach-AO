@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { Wordmark } from "@/components/Nav";
 import UiSwitch from "@/components/UiSwitch";
+import AgentCrew from "@/components/AgentCrew";
 import { authRequired, isLoggedIn, login, LoginError } from "@/lib/auth";
 
 // "next" comes from the URL: only same-site paths are allowed, so it cannot send the user off-site.
@@ -80,6 +81,7 @@ export default function LoginPage() {
           <Wordmark className="text-paper" />
           <p className="kv-label tracking-[0.22em] text-mute-ink">Agent dashboard</p>
         </div>
+        <AgentCrew width={360} className="text-paper/85" title="The Kavach agents at work" />
 
         <div className="space-y-2">
           <h1 className="kv-h1 text-[34px] text-paper">Sign in to Kavach</h1>

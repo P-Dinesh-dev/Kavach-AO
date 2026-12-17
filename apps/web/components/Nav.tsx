@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { API } from "@/lib/api";
 import { logout, useAuthSnapshot } from "@/lib/auth";
+import AgentCrew from "./AgentCrew";
 
 type Item = { href: string; label: string; protected: boolean; icon: ReactNode };
 
@@ -92,6 +93,37 @@ function useApiOnline(): boolean | null {
   return online;
 }
 
+const GLYPHS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+
+/** Breadcrumb text that scrambles into place when it changes (reference ScrambleText on the crumb). */
+function Scramble({ text }: { text: string }) {
+  const [shown, setShown] = useState(text);
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const id = requestAnimationFrame(() => setShown(text));
+      return () => cancelAnimationFrame(id);
+    }
+    let frame = 0;
+    const total = 14;
+    const id = setInterval(() => {
+      frame += 1;
+      const fixed = Math.floor((frame / total) * text.length);
+      setShown(
+        text
+          .split("")
+          .map((c, i) => (i < fixed || c === " " ? c : GLYPHS[Math.floor(Math.random() * GLYPHS.length)]))
+          .join(""),
+      );
+      if (frame >= total) {
+        clearInterval(id);
+        setShown(text);
+      }
+    }, 35);
+    return () => clearInterval(id);
+  }, [text]);
+  return <>{shown}</>;
+}
+
 /** Centred search pill (reference): type a page name or a site, Enter jumps; "/" focuses it. */
 function Search({ links }: { links: Item[] }) {
   const router = useRouter();
@@ -149,12 +181,14 @@ export function Wordmark({ className = "" }: { className?: string }) {
   );
 }
 
-/** Left icon rail (md and up). */
+/** Left icon rail (md and up), as in the reference: 64px, items on a 48px grid, one signal pill
+ *  that slides to the active item, icons that slide in on load, log out pinned to the bottom. */
 export function Rail() {
   const pathname = usePathname();
   const router = useRouter();
   const { snap, links } = useVisibleLinks();
   if (pathname === "/login") return null;
+  const active = links.findIndex((l) => isActive(pathname, l.href));
 
   function onLogout() {
     logout();
@@ -162,43 +196,45 @@ export function Rail() {
   }
 
   return (
-    <aside className="sticky top-0 hidden h-screen w-16 flex-none flex-col items-center border-r border-line bg-paper-2 py-[18px] md:flex">
-      <nav className="flex flex-1 flex-col items-center gap-2 overflow-y-auto">
-        {links.map((l) => {
-          const on = isActive(pathname, l.href);
+    <aside className="sticky top-0 hidden h-screen w-16 flex-none border-r border-line bg-paper-2 md:block">
+      <nav className="relative h-full" aria-label="Kavach">
+        {active >= 0 && (
+          <span
+            aria-hidden="true"
+            className="kv-rail-pill absolute left-3 top-[18px] h-10 w-10 rounded-xl bg-signal shadow-[0_6px_18px_-6px_rgba(255,79,26,0.7)]"
+            style={{ transform: `translateY(${active * 48}px)` }}
+          />
+        )}
+        {links.map((l, i) => {
+          const on = i === active;
           return (
             <Link
               key={l.href}
               href={l.href}
               aria-label={l.label}
               aria-current={on ? "page" : undefined}
-              className={`group relative grid h-10 w-10 place-items-center rounded-xl transition-colors duration-200 ${
-                on
-                  ? "bg-signal text-paper shadow-[0_6px_18px_-6px_rgba(255,79,26,0.7)]"
-                  : "text-ink/60 hover:bg-ink/[0.06] hover:text-ink"
+              data-tip={l.label}
+              style={{ top: 18 + i * 48, animationDelay: `${100 + i * 25}ms` }}
+              className={`kv-ri group absolute left-3 z-[1] grid h-10 w-10 place-items-center rounded-xl transition-colors duration-200 ${
+                on ? "text-paper" : "text-ink/60 hover:bg-ink/[0.06] hover:text-ink"
               }`}
             >
               <Icon>{l.icon}</Icon>
-              <span className="pointer-events-none absolute left-[52px] top-1/2 z-30 -translate-x-1 -translate-y-1/2 whitespace-nowrap rounded-lg bg-ink px-2.5 py-1.5 text-[11px] font-medium text-paper opacity-0 transition-all duration-150 group-hover:translate-x-0 group-hover:opacity-100 group-focus-visible:translate-x-0 group-focus-visible:opacity-100">
-                {l.label}
-              </span>
             </Link>
           );
         })}
+        {snap.loggedIn && (
+          <button
+            type="button"
+            onClick={onLogout}
+            aria-label="Log out"
+            data-tip="Log out"
+            className="kv-ri absolute bottom-[18px] left-3 z-[1] grid h-10 w-10 place-items-center rounded-xl text-ink/60 transition-colors hover:bg-ink/[0.06] hover:text-signal"
+          >
+            <Icon>{I.out}</Icon>
+          </button>
+        )}
       </nav>
-      {snap.loggedIn && (
-        <button
-          type="button"
-          onClick={onLogout}
-          aria-label="Log out"
-          className="group relative mt-3 grid h-10 w-10 place-items-center rounded-xl text-slate-600 transition-colors hover:bg-ink/5 hover:text-signal"
-        >
-          <Icon>{I.out}</Icon>
-          <span className="pointer-events-none absolute left-[52px] top-1/2 z-30 -translate-y-1/2 whitespace-nowrap rounded-lg bg-ink px-2.5 py-1.5 text-[11px] font-medium text-paper opacity-0 transition-opacity group-hover:opacity-100">
-            Log out
-          </span>
-        </button>
-      )}
     </aside>
   );
 }
@@ -219,18 +255,22 @@ export default function Nav() {
 
   return (
     <header className="sticky top-0 z-20 border-b border-line bg-paper/90 backdrop-blur-md">
-      <div className="relative flex h-14 items-center gap-3 px-4 md:px-5">
+      <div className="kv-drop relative flex h-14 items-center gap-3 px-4 md:px-5">
         <Link href="/" className="flex min-w-0 items-center gap-2.5">
           <Wordmark />
           <span className="kv-label hidden border-l border-line pl-2.5 !text-[9.5px] md:inline">Dashboard</span>
           {parts.map((p) => (
             <span key={p} className="kv-label hidden items-center gap-2.5 !text-[9.5px] !text-ink md:flex">
               <span className="text-ink/30">/</span>
-              {p}
+              <Scramble text={p} />
             </span>
           ))}
         </Link>
         <Search links={links} />
+        <AgentCrew
+          width={230}
+          className="pointer-events-none absolute right-[130px] top-[3px] hidden text-ink 2xl:block"
+        />
         <div className="ml-auto flex items-center gap-2">
           <span
             className={`inline-flex h-7 items-center gap-1.5 rounded-full border pl-2 pr-2.5 text-[11px] font-medium ${

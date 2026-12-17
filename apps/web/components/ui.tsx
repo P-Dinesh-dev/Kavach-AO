@@ -1,5 +1,6 @@
 import Link from "next/link";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
+import CountUp from "./CountUp";
 
 /**
  * Shared building blocks for the Kavach design system, modelled on the VIVAKTI Studio dashboard
@@ -88,7 +89,7 @@ export function Stat({
     return (
       <article className={`kv-card-ink flex min-h-[150px] flex-col ${className}`}>
         <p className="kv-label relative z-[1]">{label}</p>
-        <p className="kv-big relative z-[1] mt-4 text-paper">{value}</p>
+        <p className="kv-big relative z-[1] mt-4 text-paper">{typeof value === "number" ? <CountUp value={value} /> : value}</p>
         {note && <p className="relative z-[1] mt-3 text-[13px] text-paper-3">{note}</p>}
         {children}
       </article>
@@ -98,7 +99,9 @@ export function Stat({
     <article className={`kv-card flex min-h-[104px] flex-col justify-between gap-3 ${className}`}>
       <p className="kv-label">{label}</p>
       <div>
-        <p className={`kv-kpi ${tone === "signal" ? "text-signal" : ""}`}>{value}</p>
+        <p className={`kv-kpi ${tone === "signal" ? "text-signal" : ""}`}>
+          {typeof value === "number" ? <CountUp value={value} /> : value}
+        </p>
         {note && <p className="mt-1.5 text-[11.5px] text-mute">{note}</p>}
       </div>
     </article>
@@ -138,8 +141,10 @@ export function Spark({ values, height = 110 }: { values: number[]; height?: num
       preserveAspectRatio="none"
       aria-hidden="true"
     >
-      <path d={`${line} L560 110 L0 110 Z`} fill="rgba(255,79,26,0.16)" />
+      <path className="kv-fade-late" d={`${line} L560 110 L0 110 Z`} fill="rgba(255,79,26,0.16)" />
       <path
+        className="kv-draw"
+        pathLength={1}
         d={line}
         fill="none"
         stroke="#ff4f1a"
@@ -171,6 +176,8 @@ export function Ring({ value, size = 56, label }: { value: number; size?: number
           strokeLinecap="round"
           strokeDasharray={c}
           strokeDashoffset={c * (1 - v / 100)}
+          className="kv-ring-in"
+          style={{ "--c": `${c}px` } as CSSProperties}
         />
       </svg>
       <span className="relative font-display text-[14px] [font-variation-settings:'wght'_750,'wdth'_100]">
@@ -242,8 +249,8 @@ export function Bars({ values, labels, hot }: { values: number[]; labels: string
       {values.map((v, i) => (
         <div key={labels[i] ?? i} className="flex flex-1 flex-col items-center justify-end gap-1.5">
           <i
-            className={`block w-full rounded-t-[6px] rounded-b-[3px] ${i === hot ? "bg-signal" : "bg-ink/15"}`}
-            style={{ height: `${Math.max(4, (v / max) * 80)}%` }}
+            className={`kv-grow-y block w-full rounded-t-[6px] rounded-b-[3px] ${i === hot ? "bg-signal" : "bg-ink/15"}`}
+            style={{ height: `${Math.max(4, (v / max) * 80)}%`, animationDelay: `${150 + i * 50}ms` }}
             title={`${labels[i]}: ${v}`}
           />
           <span className="font-mono text-[9px] uppercase tracking-[0.08em] text-mute">{labels[i]}</span>
@@ -263,7 +270,7 @@ export function Dist({ rows }: { rows: { label: string; value: number; tone?: "i
         <div key={r.label} className="grid grid-cols-[64px_1fr_28px] items-center gap-2">
           <span className="truncate font-mono text-[10px] uppercase tracking-[0.08em] text-mute">{r.label}</span>
           <i className="relative block h-1 overflow-hidden rounded-sm bg-ink/10">
-            <b className={`absolute inset-y-0 left-0 ${fill[r.tone ?? "ink"]}`} style={{ width: `${(r.value / max) * 100}%` }} />
+            <b className={`kv-grow-x absolute inset-y-0 left-0 ${fill[r.tone ?? "ink"]}`} style={{ width: `${(r.value / max) * 100}%` }} />
           </i>
           <span className="text-right font-mono text-[10px] text-mute">{r.value}</span>
         </div>

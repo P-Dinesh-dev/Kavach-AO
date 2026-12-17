@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 import AuthGate from "@/components/AuthGate";
+import Stage from "@/components/Stage";
 import Nav, { Rail } from "@/components/Nav";
 import NavV1, { Rail as RailV1 } from "@/components/v1/Nav";
 import { UI_COOKIE, parseUi } from "@/lib/uiVersion";
@@ -42,7 +43,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           <div className="flex min-w-0 flex-1 flex-col">
             <Nav />
             <main className="mx-auto w-full max-w-[1440px] flex-1 space-y-6 px-4 py-5 md:px-6 md:py-6">
-              <AuthGate>{children}</AuthGate>
+              <AuthGate>
+                <Stage>{children}</Stage>
+              </AuthGate>
             </main>
           </div>
         </div>

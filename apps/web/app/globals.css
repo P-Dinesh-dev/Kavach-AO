@@ -264,6 +264,108 @@ body {
 .kv-pulse { animation: kv-pulse 1.6s ease-out infinite; }
 
 
+
+/* ==========================================================================
+   Motion, after the reference (GSAP there; CSS here). House eases:
+   vk.out = cubic-bezier(0.16,1,0.3,1), vk.inout = cubic-bezier(0.83,0,0.17,1).
+   ========================================================================== */
+
+/* rail: the pill slides between items and pops in on load; icons slide in; tooltips */
+.kv-rail-pill {
+  transition: transform .5s cubic-bezier(0.83, 0, 0.17, 1);
+  animation: kv-pill-pop .6s cubic-bezier(0.34, 1.56, 0.64, 1) .35s both;
+}
+@keyframes kv-pill-pop { from { scale: .4; opacity: 0; } to { scale: 1; opacity: 1; } }
+.kv-ri { animation: kv-slide-in .5s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+@keyframes kv-slide-in { from { transform: translateX(-12px); opacity: 0; } to { transform: none; opacity: 1; } }
+.kv-ri::after {
+  content: attr(data-tip);
+  position: absolute; left: 50px; top: 50%; z-index: 30;
+  padding: 5px 9px; border-radius: 8px; background: var(--color-ink); color: var(--color-paper);
+  font-family: var(--font-sans); font-size: 11px; font-weight: 500; line-height: 1; white-space: nowrap;
+  pointer-events: none; opacity: 0; transform: translate(-4px, -50%);
+  transition: opacity .15s, transform .15s;
+}
+.kv-ri:hover::after, .kv-ri:focus-visible::after { opacity: 1; transform: translate(0, -50%); }
+
+/* top bar items drop in once */
+.kv-drop > * { animation: kv-drop .6s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+.kv-drop > *:nth-child(2) { animation-delay: 40ms; }
+.kv-drop > *:nth-child(3) { animation-delay: 80ms; }
+.kv-drop > *:nth-child(4) { animation-delay: 120ms; }
+@keyframes kv-drop { from { margin-top: -20px; opacity: 0; } }
+
+/* screen arrival: blocks rise 14px out of a 6px blur, staggered 30ms (reference "data-in") */
+.kv-stage > * > * { animation: kv-arrive .42s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+.kv-stage > * > *:nth-child(1) { animation-delay: 0ms; }
+.kv-stage > * > *:nth-child(2) { animation-delay: 60ms; }
+.kv-stage > * > *:nth-child(3) { animation-delay: 120ms; }
+.kv-stage > * > *:nth-child(4) { animation-delay: 180ms; }
+.kv-stage > * > *:nth-child(5) { animation-delay: 240ms; }
+.kv-stage > * > *:nth-child(n+6) { animation-delay: 300ms; }
+.kv-stage .kv-card, .kv-stage .kv-card-ink, .kv-stage .kv-row, .kv-stage .kv-tile {
+  animation: kv-arrive .42s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+.kv-stage :is(.kv-card, .kv-card-ink, .kv-row, .kv-tile):nth-child(2) { animation-delay: 30ms; }
+.kv-stage :is(.kv-card, .kv-card-ink, .kv-row, .kv-tile):nth-child(3) { animation-delay: 60ms; }
+.kv-stage :is(.kv-card, .kv-card-ink, .kv-row, .kv-tile):nth-child(4) { animation-delay: 90ms; }
+.kv-stage :is(.kv-card, .kv-card-ink, .kv-row, .kv-tile):nth-child(5) { animation-delay: 120ms; }
+.kv-stage :is(.kv-card, .kv-card-ink, .kv-row, .kv-tile):nth-child(6) { animation-delay: 150ms; }
+.kv-stage :is(.kv-card, .kv-card-ink, .kv-row, .kv-tile):nth-child(n+7) { animation-delay: 180ms; }
+@keyframes kv-arrive {
+  from { transform: translateY(14px); opacity: 0; filter: blur(6px); }
+  to { transform: none; opacity: 1; filter: none; }
+}
+
+/* the sheen that sweeps across the screen on every change */
+.kv-sheen {
+  position: fixed; inset: 0; z-index: 40; pointer-events: none;
+  background: linear-gradient(105deg, transparent 36%, rgba(255, 255, 255, .55) 50%, transparent 64%);
+  animation: kv-sheen .9s cubic-bezier(0.83, 0, 0.17, 1) both;
+}
+@keyframes kv-sheen { from { transform: translateX(-120%); } to { transform: translateX(220%); } }
+
+/* charts draw themselves */
+.kv-draw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: kv-draw 1.4s cubic-bezier(0.83, 0, 0.17, 1) .25s forwards; }
+@keyframes kv-draw { to { stroke-dashoffset: 0; } }
+.kv-fade-late { animation: kv-fade .8s ease-out .9s both; }
+@keyframes kv-fade { from { opacity: 0; } to { opacity: 1; } }
+.kv-grow-y { transform-origin: bottom; animation: kv-grow-y .7s cubic-bezier(0.16, 1, 0.3, 1) both; }
+@keyframes kv-grow-y { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+.kv-grow-x { transform-origin: left; animation: kv-grow-x .8s cubic-bezier(0.16, 1, 0.3, 1) .2s both; }
+@keyframes kv-grow-x { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.kv-ring-in { animation: kv-ring 1.2s cubic-bezier(0.83, 0, 0.17, 1) .2s backwards; }
+@keyframes kv-ring { from { stroke-dashoffset: var(--c); } }
+
+/* ==========================================================================
+   The agent crew: stick figures that work 24/7 (components/AgentCrew.tsx).
+   ========================================================================== */
+.kv-crew * { transform-box: fill-box; }
+.kv-walk { animation: kv-walk var(--walk, 22s) linear infinite; }
+@keyframes kv-walk { from { transform: translateX(-70px); } to { transform: translateX(var(--crew-w, 520px)); } }
+.kv-bob { animation: kv-bob .5s ease-in-out infinite alternate; }
+@keyframes kv-bob { from { transform: translateY(0); } to { transform: translateY(-1.6px); } }
+.kv-leg-a { transform-origin: top center; animation: kv-swing .5s ease-in-out infinite alternate; }
+.kv-leg-b { transform-origin: top center; animation: kv-swing .5s ease-in-out infinite alternate-reverse; }
+.kv-arm-a { transform-origin: top center; animation: kv-swing-arm .5s ease-in-out infinite alternate-reverse; }
+.kv-arm-b { transform-origin: top center; animation: kv-swing-arm .5s ease-in-out infinite alternate; }
+@keyframes kv-swing { from { rotate: -26deg; } to { rotate: 26deg; } }
+@keyframes kv-swing-arm { from { rotate: -32deg; } to { rotate: 32deg; } }
+.kv-run .kv-leg-a, .kv-run .kv-leg-b, .kv-run .kv-arm-a, .kv-run .kv-arm-b, .kv-run.kv-bob { animation-duration: .28s; }
+.kv-type-a { transform-origin: top center; animation: kv-type .16s ease-in-out infinite alternate; }
+.kv-type-b { transform-origin: top center; animation: kv-type .16s ease-in-out infinite alternate-reverse; }
+@keyframes kv-type { from { rotate: -14deg; } to { rotate: 8deg; } }
+.kv-turn { transform-origin: center; animation: kv-turn 1.6s cubic-bezier(0.83, 0, 0.17, 1) infinite; }
+@keyframes kv-turn { 0%, 30% { rotate: 0deg; } 55%, 100% { rotate: 90deg; } }
+.kv-blink { animation: kv-blink 1.1s steps(2, start) infinite; }
+@keyframes kv-blink { to { visibility: hidden; } }
+.kv-float { animation: kv-float 3s ease-in-out infinite; }
+@keyframes kv-float { 0%, 100% { translate: 0 0; } 50% { translate: 0 -3px; } }
+.kv-flip { transform-origin: left center; animation: kv-flip 1.8s ease-in-out infinite; }
+@keyframes kv-flip { 0%, 60% { scale: 1 1; } 80% { scale: -1 1; } 100% { scale: 1 1; } }
+.kv-peek { animation: kv-peek 4s ease-in-out infinite; }
+@keyframes kv-peek { 0%, 100% { rotate: -6deg; } 50% { rotate: 6deg; } }
+
 /* ---------- UI 1: the first VIVAKTI-style design (commit 930c47c) ----------
    app/layout.tsx puts .ui-v1 on <html> when the kavach-ui cookie is "1" (pages in app/v1).
    Same tokens as UI 2; these restore that design's larger, airier component sizes. */

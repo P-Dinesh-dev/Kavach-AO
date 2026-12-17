@@ -190,12 +190,26 @@ export default function AgentTile({ tile, stats }: { tile: AgentTileState; stats
               className="h-full w-full"
               sandbox="allow-scripts allow-same-origin"
             />
+          ) : stats.shots.length >= 2 ? (
+            // Several visitor views (Googlebot / desktop / phone): side by side, cropped to the top so
+            // a tall phone shot stays readable and a blank 404 next to a casino page shows the cloaking.
+            <div className="grid h-full gap-1.5 p-1.5" style={{ gridTemplateColumns: `repeat(${Math.min(3, stats.shots.length)}, minmax(0, 1fr))` }}>
+              {stats.shots.slice(0, 3).map((sh) => (
+                <figure key={sh.profile} className="relative m-0 overflow-hidden rounded-lg bg-paper">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={evidenceUrl(sh.path)} alt={`${tile.name}: ${PROFILE[sh.profile] ?? sh.profile}`} className="h-full w-full object-cover object-top" />
+                  <figcaption className="absolute inset-x-1 bottom-1 truncate rounded-full bg-ink/80 px-2 py-0.5 text-center font-mono text-[9px] uppercase tracking-[0.1em] text-paper">
+                    {PROFILE[sh.profile] ?? sh.profile}
+                  </figcaption>
+                </figure>
+              ))}
+            </div>
           ) : tile.screenshotPath ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={evidenceUrl(tile.screenshotPath)}
               alt={`${tile.name} latest screenshot`}
-              className="h-full w-full object-contain"
+              className="h-full w-full object-cover object-top"
             />
           ) : tile.log.length > 0 ? (
             <ol
@@ -223,7 +237,7 @@ export default function AgentTile({ tile, stats }: { tile: AgentTileState; stats
               ★ {stats.findings} finding{stats.findings === 1 ? "" : "s"} · sev {stats.topSeverity}
             </span>
           )}
-          {lastStep && (showLive || tile.screenshotPath) && (
+          {lastStep && (showLive || tile.screenshotPath) && stats.shots.length < 2 && (
             <p className="absolute inset-x-3 bottom-3 flex items-center gap-2 truncate rounded-full bg-ink/75 px-3 py-1.5 text-[12px] text-paper backdrop-blur">
               {running ? <Pulse /> : <span className="text-ok">✓</span>}
               <span className="truncate">{lastStep.message}</span>
