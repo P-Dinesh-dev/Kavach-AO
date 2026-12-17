@@ -66,63 +66,59 @@ export default function LoginPage() {
 
   if (checking)
     return (
-      <div className={`${FULL_BLEED} grid place-items-center`}>
-        <p className="kv-label">Checking sign-in...</p>
+      <div className={`${FULL_BLEED} grid place-items-center bg-ink text-paper`}>
+        <p className="kv-label text-mute-ink">Checking sign-in...</p>
       </div>
     );
 
   return (
-    <div className={FULL_BLEED}>
-      <div className="grid min-h-screen gap-4 p-4 md:grid-cols-[1.15fr_1fr] md:p-5">
-        <aside className="kv-rise relative flex flex-col justify-between gap-12 overflow-hidden rounded-3xl bg-ink p-7 text-paper md:p-12">
+    <div className={`${FULL_BLEED} grid place-items-center bg-ink px-5 py-10 text-paper`}>
+      <div className="kv-rise flex w-full max-w-[380px] flex-col items-center gap-7 text-center">
+        <div className="flex flex-col items-center gap-3">
           <Wordmark className="text-paper" />
+          <p className="kv-label tracking-[0.22em] text-mute-ink">Agent dashboard</p>
+        </div>
 
-          <div className="space-y-6">
-            <h1 className="kv-h1 max-w-xl">The other side of the search result.</h1>
-            <p className="kv-serif max-w-lg text-[24px] leading-tight text-signal md:text-[30px]">
-              Kavach checks what Google sees, and what your visitors get.
-            </p>
-          </div>
+        <div className="space-y-2">
+          <h1 className="kv-h1 text-[34px] text-paper">Sign in to Kavach</h1>
+          <p className="text-[13px] leading-relaxed text-mute-ink">Enter the dashboard access key to continue.</p>
+        </div>
 
-          <dl className="grid grid-cols-3 gap-3 border-t border-line-ink pt-5">
+        <form onSubmit={onSubmit} className="w-full space-y-3 text-left">
+          <label className="block space-y-2">
+            <span className="kv-label block text-mute-ink">Access key</span>
+            <input
+              type="password"
+              autoComplete="current-password"
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+              className="kv-input border-line-ink bg-ink-3 font-mono text-paper focus:bg-ink-4"
+            />
+          </label>
+          <button type="submit" disabled={busy} className="kv-btn kv-btn-signal w-full">
+            {busy ? "Signing in..." : "Sign in"}
+          </button>
+          {error && <p className="text-center text-sm text-signal">{error}</p>}
+        </form>
+
+        <div className="kv-card-ink w-full space-y-4 text-left">
+          <p className="kv-serif text-[19px] leading-tight text-signal">
+            Kavach checks what Google sees, and what your visitors get.
+          </p>
+          <dl className="grid grid-cols-3 gap-3 border-t border-line-ink pt-4">
             <div className="space-y-1">
               <dt className="kv-label text-mute-ink">Cloaking</dt>
-              <dd className="font-display text-[15px] text-paper">Different pages for bots</dd>
+              <dd className="text-[13px] text-paper">Different pages for bots</dd>
             </div>
             <div className="space-y-1">
               <dt className="kv-label text-mute-ink">Redirects</dt>
-              <dd className="font-display text-[15px] text-paper">Hops traced end to end</dd>
+              <dd className="text-[13px] text-paper">Hops traced end to end</dd>
             </div>
             <div className="space-y-1">
               <dt className="kv-label text-mute-ink">Spam</dt>
-              <dd className="font-display text-[15px] text-paper">Planted text found</dd>
+              <dd className="text-[13px] text-paper">Planted text found</dd>
             </div>
           </dl>
-        </aside>
-
-        <div className="kv-rise flex items-center justify-center md:p-6">
-          <div className="kv-card w-full max-w-md space-y-6 p-6 md:p-8">
-            <div className="space-y-2">
-              <h2 className="kv-h2 text-[28px]">Sign in</h2>
-              <p className="text-[15px] leading-relaxed text-mute">Enter the dashboard access key to continue.</p>
-            </div>
-            <form onSubmit={onSubmit} className="space-y-4">
-              <label className="block space-y-2">
-                <span className="kv-label block">Access key</span>
-                <input
-                  type="password"
-                  autoComplete="current-password"
-                  value={key}
-                  onChange={(e) => setKey(e.target.value)}
-                  className="kv-input font-mono"
-                />
-              </label>
-              <button type="submit" disabled={busy} className="kv-btn kv-btn-signal w-full">
-                {busy ? "Signing in..." : "Sign in"}
-              </button>
-              {error && <p className="text-sm text-signal">{error}</p>}
-            </form>
-          </div>
         </div>
       </div>
     </div>

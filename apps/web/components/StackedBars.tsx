@@ -73,10 +73,10 @@ export default function StackedBars({ data }: { data: TimeseriesPoint[] }) {
           ))}
       </svg>
 
-      <figcaption className="flex flex-wrap gap-x-5 gap-y-2 border-t border-line pt-3">
+      <figcaption className="flex flex-wrap gap-2 border-t border-line pt-3">
         {SERIES.map((s) => (
-          <span key={s.key} className="kv-label inline-flex items-center gap-2">
-            <span className={`inline-block h-2.5 w-2.5 rounded-full ${s.swatch}`} />
+          <span key={s.key} className="kv-chip">
+            <span className={`inline-block h-2 w-2 rounded-full ${s.swatch}`} />
             {s.label}
           </span>
         ))}

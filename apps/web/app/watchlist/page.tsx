@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { LevelBadge } from "@/components/Badges";
 import OwnershipPanel from "@/components/OwnershipPanel";
-import { Empty, Notice, PageHead } from "@/components/ui";
+import { Empty, Notice, PageHead, Ring, Row, Spark, Stat, initials } from "@/components/ui";
 import { errorMessage } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { listWatchRows, recheckDomain, setReported, type WatchRow } from "@/lib/watchlist";
@@ -45,49 +45,45 @@ function WatchRowView({ row, onChange }: { row: WatchRow; onChange: (r: WatchRow
   }
 
   return (
-    <div className="space-y-3">
-      <article className="kv-card space-y-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0 space-y-3">
-            <p className="kv-h3 break-all font-mono">{row.domain}</p>
-            <div className="flex flex-wrap items-center gap-2">
-              <LevelBadge level={row.level} />
-              {row.verified_owner && <span className="kv-chip text-ok">Owner: verified</span>}
-            </div>
-          </div>
-          <div className="text-right">
-            <p className="kv-label">Risk</p>
-            <p className={`kv-big ${row.level === "red" ? "text-signal" : ""}`}>{row.risk_score ?? "-"}</p>
-          </div>
+    <div className="flex flex-col gap-3">
+      <article className="kv-card flex flex-1 flex-col gap-4">
+        <Row
+          avatar={initials(row.domain)}
+          title={row.domain}
+          meta={`LAST SCAN · ${formatDateTime(row.last_scan)}`}
+          figure={
+            <span className="flex items-center gap-2">
+              <span className="kv-label">Risk</span>
+              <Ring value={row.risk_score ?? 0} size={48} label={row.risk_score ?? "-"} />
+            </span>
+          }
+        />
+
+        <div className="flex flex-wrap items-center gap-2">
+          <LevelBadge level={row.level} />
+          {row.verified_owner && <span className="kv-chip text-ok">Owner: verified</span>}
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1">
-            <p className="kv-label">Headline</p>
-            <p className="text-[14px] leading-relaxed text-ink">{row.headline ?? ""}</p>
-            {cleanOnRecheck && (
-              <p className="pt-1 text-[12.5px] text-ok">
-                Clean on re-check
-                {row.notes ? <span className="block text-mute">{row.notes}</span> : null}
-              </p>
-            )}
-          </div>
-          <div className="space-y-1">
-            <p className="kv-label">Last scan</p>
-            <p className="text-[14px] text-ink">{formatDateTime(row.last_scan)}</p>
-            <p className="pt-1 text-[12.5px] text-mute">
-              {row.scan_id ? (
-                <Link href={`/scan/${encodeURIComponent(row.scan_id)}/verdict`} className="kv-link">
-                  verdict
-                </Link>
-              ) : (
-                "-"
-              )}
+        <div className="space-y-2">
+          <p className="text-[14px] leading-relaxed text-ink">{row.headline ?? ""}</p>
+          {cleanOnRecheck && (
+            <p className="text-[12.5px] text-ok">
+              Clean on re-check
+              {row.notes ? <span className="block text-mute">{row.notes}</span> : null}
             </p>
-          </div>
+          )}
+          <p className="text-[12.5px] text-mute">
+            {row.scan_id ? (
+              <Link href={`/scan/${encodeURIComponent(row.scan_id)}/verdict`} className="kv-link">
+                verdict
+              </Link>
+            ) : (
+              "-"
+            )}
+          </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
+        <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-line pt-4">
           {/* Reporting to CERT-In */}
           {reportedOn ? (
             <span className="flex flex-wrap items-center gap-2 text-[12.5px] text-mute">
@@ -148,7 +144,7 @@ function WatchRowView({ row, onChange }: { row: WatchRow; onChange: (r: WatchRow
           </Link>
         </p>
 
-        {actionError && <p className="text-sm text-signal">{actionError}</p>}
+        {actionError && <p className="text-[13px] text-signal">{actionError}</p>}
       </article>
 
       {showOwner && !row.verified_owner && (
@@ -180,8 +176,12 @@ export default function WatchlistPage() {
     setItems((prev) => (prev ? prev.map((r, i) => (i === index ? next : r)) : prev));
   }
 
+  // Bento figures, derived from the watchlist rows.
+  const reportedCount = items?.filter((r) => r.reported_to_certin).length ?? 0;
+  const redCount = items?.filter((r) => r.level === "red").length ?? 0;
+
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <PageHead
         eyebrow="Watchlist"
         title="Red sites, kept for follow-up"
@@ -193,11 +193,27 @@ export default function WatchlistPage() {
       {items && items.length === 0 && <Empty>The watchlist is empty.</Empty>}
 
       {items && items.length > 0 && (
-        <div className="grid gap-4">
-          {items.map((w, i) => (
-            <WatchRowView key={`${w.domain}-${i}`} row={w} onChange={(next) => replaceRow(i, next)} />
-          ))}
-        </div>
+        <>
+          <div className="kv-rise grid gap-3.5 md:grid-cols-4">
+            <Stat
+              tone="ink"
+              className="md:col-span-2 md:min-h-[190px]"
+              label="Sites watched"
+              value={items.length}
+              note="risk score per site"
+            >
+              <Spark values={items.map((r) => r.risk_score ?? 0)} height={110} />
+            </Stat>
+            <Stat label="Reported" value={reportedCount} note="marked as reported" />
+            <Stat label="Red" value={redCount} tone={redCount > 0 ? "signal" : "light"} note="confirmed red" />
+          </div>
+
+          <div className="grid gap-3.5 lg:grid-cols-2">
+            {items.map((w, i) => (
+              <WatchRowView key={`${w.domain}-${i}`} row={w} onChange={(next) => replaceRow(i, next)} />
+            ))}
+          </div>
+        </>
       )}
     </div>
   );

@@ -69,7 +69,7 @@ export default function GuardDemo() {
           <div className="kv-term whitespace-pre-wrap break-words">
             {result.text.split(MASK_PATTERN).map((part, i) =>
               MASK_PATTERN.test(part) ? (
-                <mark key={i} className="bg-transparent font-semibold text-signal">
+                <mark key={i} className="kv-chip kv-chip-signal mx-0.5 !h-5 align-middle font-mono text-[10.5px] font-semibold">
                   {part}
                 </mark>
               ) : (

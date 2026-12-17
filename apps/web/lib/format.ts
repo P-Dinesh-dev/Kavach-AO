@@ -68,3 +68,15 @@ export const PROFILE_LABELS: Record<string, string> = {
   mobile_google: "Mobile (from Google)",
   desktop: "Desktop",
 };
+
+/** "3 min", "2 h", "4 d" since the timestamp ("-" when unknown). */
+export function timeAgo(ts: string | null | undefined, now: number = Date.now()): string {
+  if (!ts) return "-";
+  const t = new Date(ts).getTime();
+  if (Number.isNaN(t)) return "-";
+  const m = Math.max(0, Math.round((now - t) / 60000));
+  if (m < 60) return `${m} min`;
+  const h = Math.round(m / 60);
+  if (h < 48) return `${h} h`;
+  return `${Math.round(h / 24)} d`;
+}

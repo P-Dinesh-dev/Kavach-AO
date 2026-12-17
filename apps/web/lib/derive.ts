@@ -148,3 +148,84 @@ export function verdictOf(events: Event[]): Verdict | null {
     findings: Array.isArray(d.findings) ? d.findings : [],
   };
 }
+
+/** Live numbers for one agent's screen in the theatre. All counted from its own events. */
+export interface AgentStats {
+  events: number;
+  steps: number;
+  toolCalls: number;
+  llmCalls: number;
+  tokens: number;
+  findings: number;
+  topSeverity: number;
+  screenshots: number;
+  pages: number; // navigate events
+  piiMasked: number;
+  firstTs: string | null;
+  lastTs: string | null;
+  url: string | null; // last navigate url
+  profile: string | null; // last screenshot profile
+  lastTool: string | null;
+  lastModel: string | null;
+  lastFinding: string | null;
+  /** Events per slice of the whole scan's timeline (same slices for every agent). */
+  activity: number[];
+}
+
+function num(v: unknown): number {
+  return typeof v === "number" && Number.isFinite(v) ? v : 0;
+}
+
+export function agentStats(events: Event[], name: string, slices = 28): AgentStats {
+  const s: AgentStats = {
+    events: 0, steps: 0, toolCalls: 0, llmCalls: 0, tokens: 0, findings: 0, topSeverity: 0,
+    screenshots: 0, pages: 0, piiMasked: 0, firstTs: null, lastTs: null, url: null, profile: null,
+    lastTool: null, lastModel: null, lastFinding: null, activity: new Array(slices).fill(0),
+  };
+  const times = events.map((e) => new Date(e.ts).getTime()).filter((t) => !Number.isNaN(t));
+  const t0 = times.length ? Math.min(...times) : 0;
+  const span = times.length ? Math.max(1, Math.max(...times) - t0) : 1;
+  for (const e of events) {
+    if (e.agent !== name) continue;
+    s.events += 1;
+    s.firstTs ??= e.ts;
+    s.lastTs = e.ts;
+    const t = new Date(e.ts).getTime();
+    if (!Number.isNaN(t)) s.activity[Math.min(slices - 1, Math.floor(((t - t0) / span) * slices))] += 1;
+    switch (e.type) {
+      case "step":
+        s.steps += 1;
+        break;
+      case "tool_call":
+        s.toolCalls += 1;
+        s.lastTool = str(e.data.tool) ?? s.lastTool;
+        break;
+      case "llm_call":
+        s.llmCalls += 1;
+        s.tokens += num(e.data.tokens_in) + num(e.data.tokens_out);
+        s.lastModel = str(e.data.model) ?? s.lastModel;
+        break;
+      case "finding":
+        s.findings += 1;
+        s.topSeverity = Math.max(s.topSeverity, num(e.data.severity));
+        s.lastFinding = e.message || s.lastFinding;
+        break;
+      case "screenshot":
+        s.screenshots += 1;
+        s.profile = str(e.data.profile) ?? s.profile;
+        break;
+      case "navigate":
+        s.pages += 1;
+        s.url = str(e.data.url) ?? s.url;
+        break;
+      case "pii_redacted": {
+        const counts = e.data.counts;
+        if (counts && typeof counts === "object") {
+          for (const v of Object.values(counts as Record<string, unknown>)) s.piiMasked += num(v);
+        }
+        break;
+      }
+    }
+  }
+  return s;
+}

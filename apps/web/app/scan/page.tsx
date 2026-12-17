@@ -30,33 +30,34 @@ export default function NewScanPage() {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <PageHead
         eyebrow="New scan"
         title="Scan a site"
         lede={
           <>
-            Enter a domain (for example <code className="font-mono text-[13px]">example.gov.in</code>) or a full URL. The
+            Enter a domain (for example <code className="font-mono text-[12px]">example.gov.in</code>) or a full URL. The
             scan opens the agent theatre.
           </>
         }
       />
-      <form onSubmit={onSubmit} className="kv-card max-w-xl space-y-5">
-        <label className="block space-y-2">
-          <span className="kv-label block">Target</span>
+      <form onSubmit={onSubmit} className="kv-card kv-rise flex flex-col gap-3">
+        <label htmlFor="scan-target" className="kv-label">
+          Target
+        </label>
+        <div className="flex flex-col gap-2 sm:flex-row">
           <input
+            id="scan-target"
             value={target}
             onChange={(e) => setTarget(e.target.value)}
             placeholder="example.gov.in or https://example.gov.in/page"
-            className="kv-input"
+            className="kv-input min-w-0 flex-1"
           />
-        </label>
-        <div className="flex flex-wrap items-center gap-4">
           <button type="submit" disabled={busy} className="kv-btn kv-btn-signal">
             {busy ? "Starting..." : "Start scan"}
           </button>
-          {error && <p className="text-sm text-signal">{error}</p>}
         </div>
+        {error && <p className="text-[13px] text-signal">{error}</p>}
       </form>
     </div>
   );

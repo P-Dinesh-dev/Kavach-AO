@@ -127,69 +127,109 @@ body {
 ::selection { background: var(--color-signal); color: var(--color-ink); }
 :focus-visible { outline: 2px solid var(--color-signal); outline-offset: 2px; }
 
-/* ---------- shared components (use these in pages) ---------- */
+/* ---------- shared components (use these in pages) ----------
+   Sizes follow the VIVAKTI Studio window: compact app density, 10px mono labels,
+   13-14px text, display numbers for figures, one ink hero card per screen. */
 @layer components {
   /* mono label: small, uppercase, tracked */
   .kv-label {
     font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: 10px;
     letter-spacing: 0.14em;
     text-transform: uppercase;
-    font-feature-settings: "tnum";
+    font-feature-settings: "ss01", "tnum";
     color: var(--color-mute);
   }
-  /* display headings: Anybody, variable weight and width */
-  .kv-display { font-family: var(--font-display); font-variation-settings: "wght" 700, "wdth" 110; letter-spacing: -0.02em; line-height: 1.02; }
-  .kv-h1 { font-family: var(--font-display); font-variation-settings: "wght" 720, "wdth" 112; font-size: clamp(32px, 4vw, 52px); letter-spacing: -0.025em; line-height: 0.98; }
-  .kv-h2 { font-family: var(--font-display); font-variation-settings: "wght" 680, "wdth" 110; font-size: 22px; letter-spacing: -0.02em; line-height: 1.1; }
-  .kv-h3 { font-family: var(--font-display); font-variation-settings: "wght" 650, "wdth" 105; font-size: 16px; letter-spacing: -0.01em; line-height: 1.2; }
-  .kv-big { font-family: var(--font-display); font-variation-settings: "wght" 800, "wdth" 92; font-size: 48px; line-height: 0.9; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+  /* display type: Anybody, variable weight and width */
+  .kv-display { font-family: var(--font-display); font-variation-settings: "wght" 650, "wdth" 110; letter-spacing: -0.02em; line-height: 1.05; }
+  .kv-h1 { font-family: var(--font-display); font-variation-settings: "wght" 650, "wdth" 110; font-size: 28px; letter-spacing: -0.02em; line-height: 1; }
+  .kv-h2 { font-family: var(--font-display); font-variation-settings: "wght" 700, "wdth" 110; font-size: 20px; letter-spacing: -0.02em; line-height: 1.12; }
+  .kv-h3 { font-family: var(--font-display); font-variation-settings: "wght" 700, "wdth" 105; font-size: 15px; letter-spacing: -0.01em; line-height: 1.2; }
+  /* the hero figure on an ink card (reference: 92px) */
+  .kv-big { font-family: var(--font-display); font-variation-settings: "wght" 800, "wdth" 96; font-size: clamp(56px, 6.4vw, 92px); line-height: 0.9; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+  /* KPI figure (reference: 30px) and mid figure (44px) */
+  .kv-kpi { font-family: var(--font-display); font-variation-settings: "wght" 750, "wdth" 100; font-size: 30px; line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .kv-mid { font-family: var(--font-display); font-variation-settings: "wght" 760, "wdth" 100; font-size: 44px; line-height: 1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
   .kv-serif { font-family: var(--font-serif); font-style: italic; letter-spacing: 0; }
+  /* a sentence with highlighted key phrases (wrap phrases in <mark className="kv-mark">) */
+  .kv-sentence { font-family: var(--font-display); font-variation-settings: "wght" 600, "wdth" 100; font-size: 26px; line-height: 1.16; letter-spacing: -0.02em; }
+  .kv-mark { background: var(--color-signal-soft); color: inherit; padding: 0 6px; border-radius: 7px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 
   /* surfaces */
-  .kv-card { border-radius: 16px; background: var(--color-card); border: 1px solid var(--color-line); padding: 18px 20px; }
-  .kv-card-ink { border-radius: 16px; background: var(--color-ink); color: var(--color-paper); padding: 18px 20px; box-shadow: 0 30px 60px -30px rgba(5,5,6,.55); }
+  .kv-card { box-sizing: border-box; border-radius: 16px; background: var(--color-card); border: 1px solid var(--color-line); padding: 18px 20px; color: var(--color-ink); }
+  .kv-card-ink { box-sizing: border-box; border-radius: 16px; background: var(--color-ink); color: var(--color-paper); padding: 18px 20px; position: relative; overflow: hidden; }
   .kv-card-ink .kv-label { color: var(--color-mute-ink); }
   .kv-inset { border-radius: 12px; background: var(--color-paper-2); border: 1px solid var(--color-line); }
+  /* dark media tile with the signal glow (reference "live" tile) */
+  .kv-tile {
+    border-radius: 18px; overflow: hidden; color: var(--color-paper);
+    background: radial-gradient(120% 90% at 50% 0%, rgba(255,79,26,.22), transparent 60%), linear-gradient(160deg, var(--color-ink-3), var(--color-ink) 75%);
+    box-shadow: 0 24px 40px -28px rgba(5,5,6,.8);
+  }
+
+  /* list rows (reference queue rows): avatar | text | figure. Add .is-sel for the selected/featured row */
+  .kv-row {
+    display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center;
+    padding: 12px; border-radius: 12px; background: #f3f2ee; border: 1px solid var(--color-line);
+    transition: background .2s, color .2s, transform .2s var(--ease-out);
+  }
+  a.kv-row:hover, button.kv-row:hover { background: #f8f7f4; transform: translateY(-1px); }
+  .kv-row b { font-size: 14px; font-weight: 600; }
+  .kv-row small { font-family: var(--font-mono); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--color-mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+  .kv-row.is-sel { background: var(--color-ink); color: var(--color-paper); border-color: transparent; }
+  .kv-row.is-sel small { color: var(--color-mute-ink); }
+  .kv-row.is-sel .kv-av { background: var(--color-signal); color: var(--color-ink); }
+  .kv-av {
+    width: 38px; height: 38px; flex: 0 0 38px; border-radius: 50%; display: grid; place-items: center;
+    font-family: var(--font-display); font-variation-settings: "wght" 800, "wdth" 100; font-size: 12px;
+    background: var(--color-ink); color: var(--color-paper); text-transform: uppercase;
+  }
+  .kv-fig { font-family: var(--font-display); font-variation-settings: "wght" 750, "wdth" 100; font-size: 15px; text-align: right; line-height: 1.1; font-variant-numeric: tabular-nums; }
 
   /* buttons */
   .kv-btn {
     display: inline-flex; align-items: center; justify-content: center; gap: 8px;
     height: 40px; padding: 0 18px; border-radius: 999px;
     background: var(--color-ink); color: var(--color-paper);
-    font-size: 13px; font-weight: 600; white-space: nowrap;
+    font-size: 13px; font-weight: 600; letter-spacing: -0.005em; white-space: nowrap;
     transition: transform .2s var(--ease-out), background .2s, box-shadow .2s;
   }
-  .kv-btn:hover { background: var(--color-ink-4); box-shadow: inset 3px 0 0 var(--color-signal); }
+  .kv-btn:hover { background: var(--color-ink-4); }
   .kv-btn:active { transform: scale(.98); }
   .kv-btn:disabled { opacity: .45; cursor: not-allowed; }
-  .kv-btn-signal { background: var(--color-signal); color: var(--color-ink); box-shadow: 0 8px 22px -10px rgba(255,79,26,.8); }
-  .kv-btn-signal:hover { background: var(--color-signal-hot); box-shadow: 0 8px 26px -8px rgba(255,79,26,.9); }
+  .kv-btn-signal { background: var(--color-signal); color: var(--color-ink); box-shadow: 0 6px 18px -6px rgba(255,79,26,.7); }
+  .kv-btn-signal:hover { background: var(--color-signal-hot); }
   .kv-btn-ghost { background: transparent; color: var(--color-ink); box-shadow: inset 0 0 0 1px var(--color-line); }
-  .kv-btn-ghost:hover { background: rgba(5,5,6,.05); box-shadow: inset 0 0 0 1px rgba(5,5,6,.25); }
+  .kv-btn-ghost:hover { background: rgba(5,5,6,.05); }
+  .kv-card-ink .kv-btn-ghost { color: var(--color-paper); box-shadow: inset 0 0 0 1px var(--color-line-ink); }
+  .kv-card-ink .kv-btn-ghost:hover { background: rgba(237,235,230,.08); }
+  .kv-btn-paper { background: var(--color-paper); color: var(--color-ink); }
+  .kv-btn-paper:hover { background: #fff; }
   .kv-btn-sm { height: 30px; padding: 0 12px; font-size: 12px; }
 
   /* inputs */
   .kv-input {
     width: 100%; border-radius: 12px; padding: 10px 14px;
-    background: var(--color-card); border: 1px solid var(--color-line); color: var(--color-ink);
-    font-size: 14px; transition: box-shadow .2s, border-color .2s;
+    background: #f3f2ee; border: 1px solid var(--color-line); color: var(--color-ink);
+    font-size: 13px; transition: box-shadow .2s, border-color .2s, background .2s;
   }
-  .kv-input::placeholder { color: var(--color-slate-400); }
-  .kv-input:focus { outline: none; border-color: rgba(5,5,6,.3); box-shadow: 0 0 0 4px rgba(255,79,26,.18); }
+  .kv-input::placeholder { color: var(--color-mute); font-family: var(--font-mono); font-size: 11px; letter-spacing: .02em; }
+  .kv-input:focus { outline: none; background: var(--color-paper); box-shadow: 0 0 0 1px var(--color-line), 0 0 0 4px rgba(255,79,26,.22); }
 
-  /* chips / pills */
+  /* chips / pills (reference reply chips) */
   .kv-chip {
-    display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; border-radius: 999px;
-    font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase;
-    background: rgba(5,5,6,.06); color: var(--color-slate-700); white-space: nowrap;
+    display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 999px;
+    font-size: 11px; font-weight: 500; white-space: nowrap;
+    background: transparent; color: var(--color-ink); box-shadow: inset 0 0 0 1px var(--color-line);
   }
-  .kv-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--color-signal); box-shadow: 0 0 0 3px rgba(255,79,26,.2); display: inline-block; }
+  .kv-chip-ink { background: var(--color-ink); color: var(--color-paper); box-shadow: none; }
+  .kv-chip-signal { background: var(--color-signal); color: var(--color-ink); box-shadow: none; }
+  .kv-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--color-signal); box-shadow: 0 0 10px var(--color-signal); display: inline-block; flex: none; }
 
   /* tables */
   .kv-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
   .kv-table thead th {
-    text-align: left; font-family: var(--font-mono); font-size: 10.5px; font-weight: 500; letter-spacing: .12em;
+    text-align: left; font-family: var(--font-mono); font-size: 10px; font-weight: 400; letter-spacing: .14em;
     text-transform: uppercase; color: var(--color-mute); padding: 10px 12px; border-bottom: 1px solid var(--color-line);
   }
   .kv-table tbody td { padding: 11px 12px; border-bottom: 1px solid var(--color-line); vertical-align: top; }
@@ -198,13 +238,18 @@ body {
   .kv-table tbody tr:last-child td { border-bottom: 0; }
 
   /* links inside text */
-  .kv-link { color: var(--color-ink); text-decoration: underline; text-decoration-color: rgba(255,79,26,.6); text-underline-offset: 3px; text-decoration-thickness: 1.5px; }
+  .kv-link { color: inherit; text-decoration: underline; text-decoration-color: rgba(255,79,26,.7); text-underline-offset: 3px; text-decoration-thickness: 1.5px; }
   .kv-link:hover { color: var(--color-signal); }
 
   /* terminal / log block on ink */
-  .kv-term { border-radius: 12px; background: var(--color-ink); color: var(--color-paper); font-family: var(--font-mono); font-size: 11.5px; line-height: 1.55; padding: 12px 14px; }
+  .kv-term { border-radius: 12px; background: var(--color-ink); color: var(--color-paper); font-family: var(--font-mono); font-size: 11px; line-height: 1.6; padding: 12px 14px; }
 
-  /* entrance motion for page sections */
+  /* check list (reference live notes): <li className="kv-check"><i>✓</i>text</li>, pending: add is-pend */
+  .kv-check { display: flex; align-items: center; gap: 12px; font-size: 14px; }
+  .kv-check > i { flex: 0 0 18px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 11px; background: var(--color-signal); color: var(--color-ink); }
+  .kv-check.is-pend > i { background: transparent; border: 1.5px dashed var(--color-mute); color: transparent; }
+
+  /* entrance motion */
   .kv-rise { animation: kv-rise .6s var(--ease-out) both; }
 }
 

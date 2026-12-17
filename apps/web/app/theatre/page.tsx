@@ -37,14 +37,14 @@ export default function TheatrePage() {
   }, [router]);
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <PageHead eyebrow="Agent theatre" title="Agent theatre" lede={message} />
 
       {!empty && (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3" aria-hidden="true">
+        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3" aria-hidden="true">
           {[0, 1, 2].map((i) => (
             <div key={i} className="kv-card flex flex-col gap-3">
-              <div className="kv-inset aspect-video w-full animate-pulse" />
+              <div className="kv-tile aspect-video w-full animate-pulse" />
               <div className="kv-inset h-4 w-1/2 animate-pulse" />
             </div>
           ))}

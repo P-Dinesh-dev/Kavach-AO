@@ -13,10 +13,11 @@ export default function ScanTheatrePage() {
   const verdict = verdictOf(events);
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <PageHead
         eyebrow="Agent theatre"
-        title={verdict?.headline || "Agent theatre"}
+        title="Agent theatre"
+        lede={verdict?.headline || undefined}
         actions={<span className="kv-chip break-all normal-case tracking-normal">{id}</span>}
       />
       <ApiBanner status={status} />

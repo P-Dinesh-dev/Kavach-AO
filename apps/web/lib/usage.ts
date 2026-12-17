@@ -67,9 +67,9 @@ export function normalizeStatus(s: string | null | undefined): UsageStatus {
 export function statusBadgeClass(s: string | null | undefined): string {
   switch (normalizeStatus(s)) {
     case "exhausted":
-      return "bg-signal-soft text-signal ring-signal/40";
+      return "bg-signal text-ink ring-signal";
     case "warn":
-      return "bg-gold/25 text-ink ring-gold/60";
+      return "bg-gold text-ink ring-gold";
     case "ok":
       return "bg-ok/15 text-ok ring-ok/40";
     default:

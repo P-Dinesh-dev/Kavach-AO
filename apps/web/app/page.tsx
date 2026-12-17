@@ -3,14 +3,13 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { LevelBadge } from "@/components/Badges";
 import IndiaMapClient from "@/components/IndiaMapClient";
-import ScanTable from "@/components/ScanTable";
-import { Notice, PageHead, Stat } from "@/components/ui";
-import { errorMessage, getRegions, getStats, listScans, startHunt } from "@/lib/api";
+import { AvatarStack, Bars, Dist, Notice, PageHead, Pulse, Ring, Row, Spark, Stat, Switch, initials } from "@/components/ui";
+import { errorMessage, getRegions, getStats, getTimeseries, listScans, startHunt } from "@/lib/api";
+import { formatDateTime, timeAgo } from "@/lib/format";
 import { byState, UNKNOWN_STATE } from "@/lib/health";
 import { startSweep } from "@/lib/sweeps";
-import type { Level, RegionRow, Scan, Stats } from "@/lib/types";
+import type { Level, RegionRow, Scan, Stats, TimeseriesPoint } from "@/lib/types";
 
 // How often the scan list is re-read while a scan is still running.
 const RUNNING_POLL_MS = 5000;
@@ -42,51 +41,147 @@ function levelRows(value: unknown): [string, number][] {
   });
 }
 
-function StatsBlock({ stats }: { stats: Stats }) {
+const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const LEVEL_TONE = { red: "signal", amber: "gold", green: "ok", unknown: "ink" } as const;
+
+/** The reference "overview" bento: ink hero with a sparkline, status, next up, queue, distribution, week. */
+function Overview({ stats, scans, series }: { stats: Stats; scans: Scan[]; series: TimeseriesPoint[] }) {
   const totalScans = asCount(stats.total_scans);
   const watchlistCount = asCount(stats.watchlist_count);
   const byLevel = levelRows(stats.by_level);
-  const bySuffix = countEntries(stats.by_suffix);
+  const red = byLevel.find(([l]) => l === "red")?.[1] ?? 0;
+  const amber = byLevel.find(([l]) => l === "amber")?.[1] ?? 0;
 
-  if (Object.keys(stats).length === 0) {
-    return <p className="text-sm text-mute">No stats yet.</p>;
-  }
+  // Running total of red + amber verdicts over the last 30 days: the hero sparkline.
+  const recent = series.slice(-30);
+  const spark = recent.reduce<number[]>((acc, p) => [...acc, (acc.at(-1) ?? 0) + p.red + p.amber], []);
+  const added = recent.slice(-7).reduce((n, p) => n + p.red + p.amber, 0);
+
+  // Scans per day for the last 7 days; today is the hot bar.
+  const week = series.slice(-7);
+  const weekVals = week.map((p) => p.red + p.amber + p.green + p.unknown);
+  const weekLabels = week.map((p) => DAY[new Date(`${p.date}T00:00:00`).getDay()] ?? p.date.slice(5));
+
+  const running = scans.find((s) => s.status === "running");
+  const latest = running ?? scans[0];
+  const redScans = scans.filter((s) => s.level === "red" && s.kind === "scan").slice(0, 3);
 
   return (
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-      <Stat label="Total scans" value={totalScans ?? "-"} tone="ink" />
-      <Stat label="Watchlist" value={watchlistCount ?? "-"} />
-      <div className="kv-card col-span-2 space-y-3">
+    <div className="grid gap-3.5 md:grid-cols-3 md:grid-rows-[repeat(3,minmax(190px,auto))]">
+      <Stat
+        tone="ink"
+        className="md:col-span-2 md:row-span-2 md:min-h-[394px]"
+        label={`Red verdicts · ${new Date().toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}`}
+        value={red}
+        note={
+          <>
+            <span className="text-signal">▲ {added}</span> red or amber in the last 7 days · {amber} amber ·{" "}
+            {totalScans ?? 0} scans in all
+          </>
+        }
+      >
+        <Spark values={spark} height={150} />
+      </Stat>
+
+      <article className="kv-card flex flex-col">
+        <p className="kv-label">Agents</p>
+        <div className="mt-[18px] flex items-center gap-4">
+          <Switch on={Boolean(running)} />
+          {running ? <Pulse /> : <span className="h-2.5 w-2.5 rounded-full bg-ink/20" />}
+        </div>
+        <p className="mt-1.5 text-[13px] text-mute">
+          {running ? "A scan is running right now" : "Idle · ready for a hunt or a sweep"}
+        </p>
+        <p className="kv-label mt-auto pt-3">Last scan · {formatDateTime(scans[0]?.started)}</p>
+      </article>
+
+      <article className="kv-card flex flex-col">
+        <p className="kv-label">{running ? "Running now" : "Latest scan"}</p>
+        {latest ? (
+          <>
+            <p className="kv-h3 mt-3 break-all !text-[20px]">{latest.target || latest.domain}</p>
+            <p className="mt-1.5 text-[13px] text-mute">
+              {latest.kind} · {latest.level ?? "no verdict"}
+              {latest.risk_score != null ? ` · risk ${latest.risk_score}` : ""}
+            </p>
+            <Link
+              href={`/scan/${encodeURIComponent(latest.id)}`}
+              className="mt-auto pt-3 font-mono text-[13px] tracking-[0.02em] text-signal tabular-nums hover:underline"
+            >
+              {timeAgo(latest.started)} ago · open theatre →
+            </Link>
+          </>
+        ) : (
+          <p className="mt-3 text-[13px] text-mute">No scans yet.</p>
+        )}
+      </article>
+
+      <article className="kv-card flex flex-col">
+        <p className="kv-label">Watchlist</p>
+        <div className="mt-auto flex items-end justify-between pt-3">
+          <p className="kv-mid">
+            {watchlistCount ?? "-"} <small className="font-sans text-[14px] text-mute [font-variation-settings:normal]">sites</small>
+          </p>
+          <AvatarStack items={redScans.map((s) => initials(s.domain || s.target))} />
+        </div>
+        <ul className="mt-3 space-y-1.5">
+          {redScans.map((s) => (
+            <li key={s.id} className="flex justify-between gap-3 text-[12.5px]">
+              <span className="truncate">{s.domain || s.target}</span>
+              <em className="font-mono text-[10px] not-italic uppercase tracking-[0.08em] text-mute">{timeAgo(s.started)}</em>
+            </li>
+          ))}
+        </ul>
+      </article>
+
+      <article className="kv-card flex flex-col">
         <p className="kv-label">By level</p>
-        {byLevel.length === 0 ? (
-          <p className="text-sm text-mute">No scans yet.</p>
-        ) : (
-          <ul className="space-y-2">
-            {byLevel.map(([level, count]) => (
-              <li key={level} className="flex items-center justify-between gap-3">
-                {isLevel(level) ? <LevelBadge level={level} /> : <span className="kv-chip">{level}</span>}
-                <span className="font-mono text-sm font-medium tabular-nums">{count}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-      <div className="kv-card col-span-2 space-y-3">
-        <p className="kv-label">By suffix</p>
-        {bySuffix.length === 0 ? (
-          <p className="text-sm text-mute">No domains yet.</p>
-        ) : (
-          <div className="flex flex-wrap gap-2">
-            {bySuffix.map(([suffix, count]) => (
-              <span key={suffix} className="kv-chip">
-                {suffix}
-                <strong className="font-semibold text-ink tabular-nums">{count}</strong>
-              </span>
-            ))}
-          </div>
-        )}
-      </div>
+        <p className="kv-mid mt-3 flex items-center gap-2">
+          {totalScans ?? "-"} <small className="font-sans text-[14px] text-mute [font-variation-settings:normal]">scans</small>
+        </p>
+        <div className="mt-auto pt-3">
+          <Dist
+            rows={byLevel.map(([l, n]) => ({ label: l, value: n, tone: isLevel(l) ? LEVEL_TONE[l] : "ink" }))}
+          />
+        </div>
+      </article>
+
+      <article className="kv-card flex flex-col">
+        <p className="kv-label">This week</p>
+        <p className="kv-mid mt-3">
+          {weekVals.reduce((a, b) => a + b, 0)}{" "}
+          <small className="font-sans text-[14px] text-mute [font-variation-settings:normal]">scans</small>
+        </p>
+        <div className="mt-auto pt-3">
+          {weekVals.length > 0 ? (
+            <Bars values={weekVals} labels={weekLabels} hot={weekVals.length - 1} />
+          ) : (
+            <p className="text-[12.5px] text-mute">No scans this week.</p>
+          )}
+        </div>
+      </article>
     </div>
+  );
+}
+
+function SuffixCard({ stats }: { stats: Stats }) {
+  const bySuffix = countEntries(stats.by_suffix).sort((a, b) => b[1] - a[1]);
+  return (
+    <article className="kv-card flex flex-col">
+      <p className="kv-label">Domains by suffix</p>
+      {bySuffix.length === 0 ? (
+        <p className="mt-3 text-[13px] text-mute">No domains yet.</p>
+      ) : (
+        <div className="mt-4 flex flex-wrap gap-2">
+          {bySuffix.map(([suffix, count]) => (
+            <span key={suffix} className="kv-chip">
+              {suffix}
+              <b className="font-display [font-variation-settings:'wght'_750,'wdth'_100]">{count}</b>
+            </span>
+          ))}
+        </div>
+      )}
+    </article>
   );
 }
 
@@ -96,6 +191,7 @@ export default function HuntPage() {
   const [stats, setStats] = useState<Stats>({});
   const [loadError, setLoadError] = useState<string | null>(null);
   const [regions, setRegions] = useState<RegionRow[]>([]);
+  const [series, setSeries] = useState<TimeseriesPoint[]>([]);
 
   const [seeds, setSeeds] = useState("");
   const [maxQueries, setMaxQueries] = useState(8);
@@ -149,8 +245,11 @@ export default function HuntPage() {
     let alive = true;
     (async () => {
       try {
-        const rows = await getRegions();
-        if (alive) setRegions(rows);
+        const [rows, ts] = await Promise.all([getRegions(), getTimeseries(30)]);
+        if (alive) {
+          setRegions(rows);
+          setSeries(ts);
+        }
       } catch {
         // API offline: the map stays empty and the rest of the page still works.
       }
@@ -203,83 +302,132 @@ export default function HuntPage() {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <PageHead
-        eyebrow="Hunt"
+        eyebrow="Hunt · overview"
         title="Find hacked official sites"
         accent="Sweep the sitemaps, then send the browsers in."
-        lede="Searches for suspicious official-looking pages, then checks the top suspects in live browsers."
-      />
-
-      <form onSubmit={onStart} className="kv-card kv-rise space-y-5">
-        <label className="block space-y-2">
-          <span className="kv-label block">Seeds (optional, one per line)</span>
-          <textarea
-            value={seeds}
-            onChange={(e) => setSeeds(e.target.value)}
-            rows={3}
-            className="kv-input font-mono text-sm"
-            placeholder="leave empty for default seeds"
-          />
-        </label>
-        <label className="block space-y-2">
-          <span className="kv-label block">Max queries</span>
-          <input
-            type="number"
-            min={1}
-            max={100}
-            value={maxQueries}
-            onChange={(e) => setMaxQueries(Number(e.target.value) || 1)}
-            className="kv-input w-32 font-mono text-sm"
-          />
-        </label>
-        <div className="flex flex-wrap items-start gap-4">
-          <button type="submit" disabled={busy} className="kv-btn kv-btn-signal">
-            {busy ? "Starting..." : "Start hunt"}
-          </button>
-          <div className="space-y-2">
+        actions={
+          <>
             <button type="button" onClick={onSweep} disabled={sweeping} className="kv-btn kv-btn-ghost">
               {sweeping ? "Sweeping..." : "Sweep sitemaps (free)"}
             </button>
-            <p className="text-[12.5px] text-mute">Reads official sites&apos; sitemaps. Uses no search quota.</p>
-            {sweepMessage && "scanId" in sweepMessage && (
-              <p className="text-[12.5px] text-ink">
-                Sweep started.{" "}
-                <Link href={`/scan/${encodeURIComponent(sweepMessage.scanId)}`} className="kv-link">
-                  Open it
-                </Link>
+            <a href="#hunt" className="kv-btn kv-btn-signal">
+              New hunt
+            </a>
+          </>
+        }
+      />
+      {sweepMessage && "scanId" in sweepMessage && (
+        <Notice tone="info">
+          Sweep started.{" "}
+          <Link href={`/scan/${encodeURIComponent(sweepMessage.scanId)}`} className="kv-link">
+            Open it
+          </Link>
+        </Notice>
+      )}
+      {sweepMessage && "error" in sweepMessage && <Notice>{sweepMessage.error}</Notice>}
+
+      {loadError ? (
+        <Notice>API offline or unreachable: {loadError}</Notice>
+      ) : (
+        <div className="kv-rise">
+          <Overview stats={stats} scans={scans} series={series} />
+        </div>
+      )}
+
+      <div className="grid gap-3.5 lg:grid-cols-3">
+        <form id="hunt" onSubmit={onStart} className="kv-card kv-rise flex flex-col gap-4 lg:col-span-2">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <p className="kv-label">New hunt</p>
+              <p className="kv-h2 mt-2">Search Google for suspicious official pages</p>
+              <p className="mt-1.5 text-[13px] text-mute">
+                Searches for suspicious official-looking pages, then checks the top suspects in live browsers.
               </p>
-            )}
-            {sweepMessage && "error" in sweepMessage && (
-              <p className="text-[12.5px] text-signal">{sweepMessage.error}</p>
-            )}
+            </div>
+            <Ring value={Math.min(100, maxQueries)} label={maxQueries} />
           </div>
-        </div>
-        {startError && <p className="text-sm text-signal">{startError}</p>}
-      </form>
+          <div className="grid gap-3 md:grid-cols-[1fr_140px]">
+            <label className="block space-y-1.5">
+              <span className="kv-label block">Seeds (optional, one per line)</span>
+              <textarea
+                value={seeds}
+                onChange={(e) => setSeeds(e.target.value)}
+                rows={3}
+                className="kv-input font-mono"
+                placeholder="leave empty for default seeds"
+              />
+            </label>
+            <label className="block space-y-1.5">
+              <span className="kv-label block">Max queries</span>
+              <input
+                type="number"
+                min={1}
+                max={100}
+                value={maxQueries}
+                onChange={(e) => setMaxQueries(Number(e.target.value) || 1)}
+                className="kv-input font-mono"
+              />
+            </label>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="submit" disabled={busy} className="kv-btn kv-btn-signal">
+              {busy ? "Starting..." : "Start hunt"}
+            </button>
+            <p className="font-mono text-[10px] uppercase tracking-[0.1em] text-mute">
+              Each query uses one search from the monthly quota · sweeps use none
+            </p>
+          </div>
+          {startError && <p className="text-[13px] text-signal">{startError}</p>}
+        </form>
+        <SuffixCard stats={stats} />
+      </div>
 
-      <section className="kv-rise space-y-4">
-        <div className="space-y-1.5">
-          <p className="kv-label">Overview</p>
-          <h2 className="kv-h2">Stats</h2>
-        </div>
-        {loadError ? <Notice>API offline or unreachable: {loadError}</Notice> : <StatsBlock stats={stats} />}
-      </section>
+      <div className="grid gap-3.5 lg:grid-cols-[1.1fr_1fr]">
+        <section className="kv-card kv-rise flex flex-col gap-3">
+          <div className="flex items-center justify-between">
+            <p className="kv-label">India map</p>
+            <p className="kv-label">{mapPoints.length} states</p>
+          </div>
+          <IndiaMapClient points={mapPoints} height={420} />
+        </section>
 
-      <section className="kv-card kv-rise space-y-4">
-        <p className="kv-label">India map</p>
-        <IndiaMapClient points={mapPoints} height={320} />
-      </section>
-
-      <section className="kv-rise space-y-4">
-        <div className="space-y-1.5">
-          <p className="kv-label">Scans</p>
-          <h2 className="kv-h2">Recent scans</h2>
-        </div>
-        <div className="kv-card overflow-x-auto p-0">
-          <ScanTable scans={scans} />
-        </div>
-      </section>
+        <section className="kv-card kv-rise flex min-h-0 flex-col">
+          <header className="mb-3.5 flex items-center justify-between">
+            <p className="kv-label">Recent scans · {scans.length}</p>
+            <p className="kv-label">Newest first</p>
+          </header>
+          {scans.length === 0 ? (
+            <p className="text-[13px] text-mute">No scans yet.</p>
+          ) : (
+            <ul className="-mr-2 flex max-h-[520px] flex-col gap-2 overflow-y-auto pr-2">
+              {scans.map((s, i) => (
+                <li key={s.id}>
+                  <Row
+                    href={`/scan/${encodeURIComponent(s.id)}`}
+                    selected={i === 0}
+                    avatar={initials(s.domain || s.target)}
+                    title={s.target || s.domain}
+                    meta={`${s.kind} · ${s.status} · ${formatDateTime(s.started)}`}
+                    figure={
+                      s.risk_score != null ? (
+                        <span className={s.level === "red" ? "text-signal" : ""}>{s.risk_score}</span>
+                      ) : (
+                        "-"
+                      )
+                    }
+                    sub={s.level ?? "no verdict"}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="kv-label mt-auto pt-3">
+            Each row opens its agent theatre · <Link href="/evidence" className="kv-link normal-case tracking-normal">all evidence</Link>
+          </p>
+        </section>
+      </div>
     </div>
   );
 }

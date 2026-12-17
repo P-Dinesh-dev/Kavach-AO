@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { API } from "@/lib/api";
 import { logout, useAuthSnapshot } from "@/lib/auth";
 
@@ -92,6 +92,51 @@ function useApiOnline(): boolean | null {
   return online;
 }
 
+/** Centred search pill (reference): type a page name or a site, Enter jumps; "/" focuses it. */
+function Search({ links }: { links: Item[] }) {
+  const router = useRouter();
+  const [q, setQ] = useState("");
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (e.key !== "/" || (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      e.preventDefault();
+      document.getElementById("kv-search")?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  function go(e: FormEvent) {
+    e.preventDefault();
+    const v = q.trim();
+    if (!v) return;
+    const hit = links.find((l) => l.label.toLowerCase().startsWith(v.toLowerCase()));
+    // A page name jumps to the page; anything else is treated as a site or link to check.
+    router.push(hit ? hit.href : `/check?url=${encodeURIComponent(v)}`);
+    setQ("");
+  }
+  return (
+    <form
+      onSubmit={go}
+      className="absolute left-1/2 top-1/2 hidden h-[34px] w-[340px] -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-full bg-ink/[0.06] pl-3.5 pr-2 text-mute transition-shadow focus-within:bg-paper focus-within:shadow-[0_0_0_1px_rgba(5,5,6,.12),0_0_0_4px_rgba(255,79,26,.22)] lg:flex"
+    >
+      <svg viewBox="0 0 24 24" className="h-[14px] w-[14px] flex-none" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" aria-hidden="true">
+        <circle cx="11" cy="11" r="6.5" />
+        <path d="m20 20-4.2-4.2" />
+      </svg>
+      <input
+        id="kv-search"
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        placeholder="Jump to a page or check a link"
+        aria-label="Search pages or check a link"
+        className="h-full min-w-0 flex-1 border-0 bg-transparent font-mono text-[11px] tracking-[0.02em] text-ink outline-none placeholder:text-mute"
+      />
+      <kbd className="grid h-[18px] min-w-[18px] place-items-center rounded-[5px] border border-line font-mono text-[10px] text-mute">/</kbd>
+    </form>
+  );
+}
+
 export function Wordmark({ className = "" }: { className?: string }) {
   return (
     <span className={`inline-flex items-center gap-2 ${className}`}>
@@ -99,7 +144,7 @@ export function Wordmark({ className = "" }: { className?: string }) {
         <span className="absolute inset-[2px] rounded-full bg-ink" />
         <span className="relative font-display text-[11px] text-paper [font-variation-settings:'wght'_850,'wdth'_100]">K</span>
       </span>
-      <span className="font-display text-[17px] tracking-[-0.02em] [font-variation-settings:'wght'_760,'wdth'_118]">Kavach</span>
+      <span className="font-display text-[16px] tracking-[-0.02em] [font-variation-settings:'wght'_780,'wdth'_112]">Kavach</span>
     </span>
   );
 }
@@ -117,14 +162,8 @@ export function Rail() {
   }
 
   return (
-    <aside className="sticky top-0 hidden h-screen w-[76px] flex-none flex-col items-center border-r border-line bg-paper-2 py-4 md:flex">
-      <Link href="/" aria-label="Kavach home" className="mb-5">
-        <span className="relative grid h-10 w-10 place-items-center rounded-full bg-[conic-gradient(var(--color-signal),var(--color-gold),var(--color-signal))]">
-          <span className="absolute inset-[2px] rounded-full bg-ink" />
-          <span className="relative font-display text-[14px] text-paper [font-variation-settings:'wght'_850,'wdth'_100]">K</span>
-        </span>
-      </Link>
-      <nav className="flex flex-1 flex-col items-center gap-1.5 overflow-y-auto">
+    <aside className="sticky top-0 hidden h-screen w-16 flex-none flex-col items-center border-r border-line bg-paper-2 py-[18px] md:flex">
+      <nav className="flex flex-1 flex-col items-center gap-2 overflow-y-auto">
         {links.map((l) => {
           const on = isActive(pathname, l.href);
           return (
@@ -135,8 +174,8 @@ export function Rail() {
               aria-current={on ? "page" : undefined}
               className={`group relative grid h-10 w-10 place-items-center rounded-xl transition-colors duration-200 ${
                 on
-                  ? "bg-signal text-ink shadow-[0_6px_18px_-6px_rgba(255,79,26,0.7)]"
-                  : "text-slate-600 hover:bg-ink/5 hover:text-ink"
+                  ? "bg-signal text-paper shadow-[0_6px_18px_-6px_rgba(255,79,26,0.7)]"
+                  : "text-ink/60 hover:bg-ink/[0.06] hover:text-ink"
               }`}
             >
               <Icon>{l.icon}</Icon>
@@ -179,33 +218,43 @@ export default function Nav() {
   }
 
   return (
-    <header className="sticky top-0 z-20 border-b border-line bg-paper/85 backdrop-blur-md">
-      <div className="flex h-14 items-center gap-3 px-4 md:px-8">
-        <Link href="/" className="md:hidden">
+    <header className="sticky top-0 z-20 border-b border-line bg-paper/90 backdrop-blur-md">
+      <div className="relative flex h-14 items-center gap-3 px-4 md:px-5">
+        <Link href="/" className="flex min-w-0 items-center gap-2.5">
           <Wordmark />
-        </Link>
-        <div className="hidden items-center gap-2 md:flex">
-          <span className="kv-label !text-ink">Kavach</span>
+          <span className="kv-label hidden border-l border-line pl-2.5 !text-[9.5px] md:inline">Dashboard</span>
           {parts.map((p) => (
-            <span key={p} className="kv-label flex items-center gap-2">
-              <span className="text-slate-300">/</span>
-              <span className="text-ink">{p}</span>
+            <span key={p} className="kv-label hidden items-center gap-2.5 !text-[9.5px] !text-ink md:flex">
+              <span className="text-ink/30">/</span>
+              {p}
             </span>
           ))}
-        </div>
+        </Link>
+        <Search links={links} />
         <div className="ml-auto flex items-center gap-2">
           <span
-            className={`inline-flex h-7 items-center gap-2 rounded-full border px-3 text-[11px] font-medium ${
-              online ? "border-signal/40 text-ink" : "border-line text-mute"
+            className={`inline-flex h-7 items-center gap-1.5 rounded-full border pl-2 pr-2.5 text-[11px] font-medium ${
+              online ? "border-signal/45 text-ink" : "border-line text-mute"
             }`}
             title={online === false ? `API unreachable (${API})` : "API reachable"}
           >
-            <i className={`h-[7px] w-[7px] rounded-full ${online ? "bg-signal shadow-[0_0_0_3px_rgba(255,79,26,0.22)]" : "bg-slate-300"}`} />
-            {online === null ? "Checking" : online ? "Agents online" : "API offline"}
+            <i
+              className={`h-[7px] w-[7px] rounded-full ${
+                online ? "bg-signal shadow-[0_0_0_3px_rgba(255,79,26,0.22)]" : "bg-ink/30"
+              }`}
+            />
+            {online === null ? "Checking" : online ? "Online" : "Offline"}
           </span>
           {snap.loggedIn && (
-            <button type="button" onClick={onLogout} className="kv-btn kv-btn-ghost kv-btn-sm md:hidden">
-              Log out
+            <button
+              type="button"
+              onClick={onLogout}
+              title="Log out"
+              className="relative isolate grid h-[30px] w-[30px] place-items-center rounded-full bg-[conic-gradient(var(--color-signal),var(--color-gold),var(--color-signal))] transition-transform hover:scale-[1.08]"
+            >
+              <span className="absolute inset-[2px] -z-10 rounded-full bg-ink" />
+              <span className="font-display text-[9.5px] text-paper [font-variation-settings:'wght'_800,'wdth'_100]">KV</span>
+              <span className="sr-only">Log out</span>
             </button>
           )}
         </div>
@@ -218,7 +267,7 @@ export default function Nav() {
               key={l.href}
               href={l.href}
               className={`inline-flex h-8 flex-none items-center gap-1.5 rounded-full px-3 text-[12px] font-medium ${
-                on ? "bg-ink text-paper" : "bg-ink/5 text-slate-700"
+                on ? "bg-signal text-paper" : "bg-ink/5 text-slate-700"
               }`}
             >
               <Icon>{l.icon}</Icon>

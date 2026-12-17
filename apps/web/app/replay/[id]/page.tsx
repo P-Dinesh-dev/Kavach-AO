@@ -52,7 +52,7 @@ export default function ReplayPage() {
   const shown = events ? events.slice(0, cursor) : [];
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <PageHead
         eyebrow="Scan replay"
         title="Replay"
@@ -66,7 +66,7 @@ export default function ReplayPage() {
       {events && (
         <>
           <div className="kv-card space-y-4">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
                 onClick={() => {
@@ -77,7 +77,7 @@ export default function ReplayPage() {
                     setPlaying((p) => !p);
                   }
                 }}
-                className="kv-btn kv-btn-signal"
+                className="kv-btn kv-btn-signal min-w-[112px]"
               >
                 {isPlaying ? "Pause" : finished ? "Replay again" : "Play"}
               </button>
@@ -97,8 +97,9 @@ export default function ReplayPage() {
                   <button
                     key={s}
                     type="button"
+                    aria-pressed={speed === s}
                     onClick={() => setSpeed(s)}
-                    className={`kv-btn kv-btn-sm ${speed === s ? "" : "kv-btn-ghost"}`}
+                    className={`kv-chip cursor-pointer font-mono ${speed === s ? "kv-chip-ink" : ""}`}
                   >
                     {s}x
                   </button>

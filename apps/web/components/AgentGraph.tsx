@@ -64,7 +64,7 @@ export default function AgentGraph({ events }: { events: Event[] }) {
   return (
     <div
       style={{ height: GRAPH_HEIGHT, maxWidth: GRAPH_WIDTH }}
-      className="mx-auto w-full overflow-hidden rounded-2xl border border-line bg-paper-2"
+      className="kv-inset mx-auto w-full overflow-hidden"
     >
       <ReactFlow
         nodes={rfNodes}

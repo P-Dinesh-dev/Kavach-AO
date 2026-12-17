@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { LevelBadge } from "@/components/Badges";
-import { Notice, PageHead, Section, Stat } from "@/components/ui";
+import { Notice, PageHead, Row, Spark, Stat, initials } from "@/components/ui";
 import { errorMessage, evidenceUrl, getScan, getWatchlist, listScans, reportUrl } from "@/lib/api";
 import { buildEvidence, siteKey, type SiteEvidence, type SpamUrl, type UrlStatus } from "@/lib/evidence";
 import type { ScanDetail } from "@/lib/types";
@@ -79,7 +79,7 @@ function UrlRow({ u, hiding }: { u: SpamUrl; hiding: boolean }) {
 // Plain-language explanation for sites that hide their spam from ordinary visitors.
 function HidingNote() {
   return (
-    <div className="space-y-1 rounded-xl border border-signal/40 bg-signal-soft p-4 text-sm text-ink">
+    <div className="space-y-1 rounded-xl border border-signal/40 bg-signal-soft p-4 text-[13px] text-ink">
       <p className="font-semibold">Why these links show &ldquo;404 Not Found&rdquo; when you open them</p>
       <p>
         The hacker planted fake betting pages under this site&rsquo;s name. The site shows them only to Google, so Google
@@ -91,16 +91,17 @@ function HidingNote() {
   );
 }
 
-function SiteCard({ site }: { site: SiteEvidence }) {
+/** The selected site in full: header, explanation, actions, every screenshot and the whole URL list. */
+function SiteDetail({ site }: { site: SiteEvidence }) {
   const counts = site.urls.reduce<Record<string, number>>((acc, u) => {
     acc[u.status] = (acc[u.status] ?? 0) + 1;
     return acc;
   }, {});
 
   return (
-    <section className="kv-card space-y-4">
+    <section className="kv-card space-y-5">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="kv-h3 break-all">{site.host}</h3>
+        <h3 className="kv-h2 break-all">{site.host}</h3>
         {site.confirmed ? (
           <span className="kv-chip bg-signal text-ink">
             Confirmed hacked{site.risk != null ? ` · ${site.risk}` : ""}
@@ -116,7 +117,7 @@ function SiteCard({ site }: { site: SiteEvidence }) {
         {site.lab && <span className="kv-chip">lab test site</span>}
         <CopyButton text={site.host} />
       </div>
-      {site.headline && <p className="text-sm text-ink">{site.headline}</p>}
+      {site.headline && <p className="text-[13px] text-ink">{site.headline}</p>}
       {site.hidesFromVisitors && <HidingNote />}
       <p className="text-xs text-mute">
         {site.urls.length} URL{site.urls.length === 1 ? "" : "s"}:{" "}
@@ -135,7 +136,7 @@ function SiteCard({ site }: { site: SiteEvidence }) {
 
       {site.latestScanId && (
         <div className="flex flex-wrap gap-2">
-          <Link href={`/scan/${site.latestScanId}/verdict`} className="kv-btn kv-btn-ghost kv-btn-sm">
+          <Link href={`/scan/${site.latestScanId}/verdict`} className="kv-btn kv-btn-sm">
             Verdict
           </Link>
           <Link href={`/scan/${site.latestScanId}`} className="kv-btn kv-btn-ghost kv-btn-sm">
@@ -156,33 +157,89 @@ function SiteCard({ site }: { site: SiteEvidence }) {
       )}
 
       {site.screenshots.length > 0 && (
-        <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
-          {site.screenshots.slice(0, 6).map((p) => (
-            <a key={p} href={evidenceUrl(p)} target="_blank" rel="noopener noreferrer" className="block">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={evidenceUrl(p)}
-                alt={shotLabel(p)}
-                className="aspect-video w-full rounded-xl border border-line object-cover object-top"
-              />
-              <span className="text-[11px] text-mute">{shotLabel(p)}</span>
-            </a>
-          ))}
+        <div className="space-y-2">
+          <p className="kv-label">Screenshots ({site.screenshots.length})</p>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {site.screenshots.map((p) => (
+              <a
+                key={p}
+                href={evidenceUrl(p)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="kv-tile block p-2.5"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={evidenceUrl(p)}
+                  alt={shotLabel(p)}
+                  className="aspect-video w-full rounded-[12px] border border-line-ink object-cover object-top"
+                />
+                <span className="kv-label mt-2 block text-mute-ink">{shotLabel(p)}</span>
+              </a>
+            ))}
+          </div>
         </div>
       )}
 
       {site.urls.length > 0 && (
-        <details open={site.confirmed && !site.lab}>
-          <summary className="kv-label cursor-pointer text-ink">Spam URLs ({site.urls.length})</summary>
-          <div className="kv-inset mt-3 max-h-80 overflow-y-auto p-2">
+        <div className="space-y-2">
+          <p className="kv-label">Spam URLs ({site.urls.length})</p>
+          <div className="kv-inset max-h-[420px] overflow-y-auto p-3">
             <ul>
               {site.urls.map((u) => (
                 <UrlRow key={u.url} u={u} hiding={site.hidesFromVisitors} />
               ))}
             </ul>
           </div>
-        </details>
+        </div>
       )}
+    </section>
+  );
+}
+
+/** One queue entry: avatar, host, meta counts, figure = risk (or URL count), sub = level / confirmed. */
+function QueueRow({ site, selected, onSelect }: { site: SiteEvidence; selected: boolean; onSelect: () => void }) {
+  return (
+    <li>
+      <button type="button" onClick={onSelect} aria-pressed={selected} className="block w-full text-left">
+        <Row
+          avatar={initials(site.host)}
+          title={site.host}
+          meta={`${site.urls.length} URLs · ${site.scanIds.length} scans`}
+          figure={site.risk ?? site.urls.length}
+          sub={site.confirmed ? `${site.level} · confirmed` : site.level}
+          selected={selected}
+        />
+      </button>
+    </li>
+  );
+}
+
+function QueueGroup({
+  label,
+  sites,
+  note,
+  selectedHost,
+  onSelect,
+}: {
+  label: string;
+  sites: SiteEvidence[];
+  note?: string;
+  selectedHost: string | null;
+  onSelect: (host: string) => void;
+}) {
+  return (
+    <section className="space-y-2.5">
+      <div className="flex items-center justify-between">
+        <p className="kv-label">{label}</p>
+        <p className="kv-label">{sites.length}</p>
+      </div>
+      {note && <p className="text-xs text-mute">{note}</p>}
+      <ul className="flex flex-col gap-2">
+        {sites.map((s) => (
+          <QueueRow key={s.host} site={s} selected={s.host === selectedHost} onSelect={() => onSelect(s.host)} />
+        ))}
+      </ul>
     </section>
   );
 }
@@ -194,6 +251,7 @@ export default function EvidencePage() {
   const [error, setError] = useState<string | null>(null);
   const [missing, setMissing] = useState(0);
   const [reload, setReload] = useState(0);
+  const [selectedHost, setSelectedHost] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -225,9 +283,15 @@ export default function EvidencePage() {
   const suspects = real.filter((s) => !s.confirmed);
   const lab = sites.filter((s) => s.lab);
   const totalUrls = real.reduce((n, s) => n + s.urls.length, 0);
+  // Spark: spam URL count per confirmed site, largest first.
+  const confirmedCounts = confirmed.map((s) => s.urls.length).sort((a, b) => b - a);
+
+  // The first confirmed site is selected by default; a user's pick stays while the list reloads.
+  const defaultSite = confirmed[0] ?? real[0] ?? sites[0] ?? null;
+  const selected = sites.find((s) => s.host === selectedHost) ?? defaultSite;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <PageHead
         eyebrow="Evidence"
         title="Everything Kavach found"
@@ -257,43 +321,62 @@ export default function EvidencePage() {
       )}
 
       {!loading && (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3.5 md:grid-cols-3">
+          <Stat
+            tone="ink"
+            className="col-span-2 md:row-span-3 md:min-h-[340px]"
+            label="Spam URLs found"
+            value={totalUrls}
+            note={`${confirmed.length} confirmed site${confirmed.length === 1 ? "" : "s"} · largest first · real sites, not lab tests`}
+          >
+            <Spark values={confirmedCounts} height={150} />
+          </Stat>
           <Stat label="Confirmed hacked sites" value={confirmed.length} />
           <Stat label="Suspect sites (not scanned yet)" value={suspects.filter((s) => !s.latestScanId).length} />
-          <Stat label="Spam URLs found" value={totalUrls} tone="ink" />
           <Stat label="Scans run" value={scans.length} />
         </div>
       )}
 
-      {confirmed.length > 0 && (
-        <Section label="Confirmed" title="Confirmed hacked sites">
-          {confirmed.map((s) => (
-            <SiteCard key={s.host} site={s} />
-          ))}
-        </Section>
-      )}
+      {!loading && (
+        <div className="grid gap-3.5 lg:grid-cols-[minmax(300px,380px)_1fr] lg:items-start">
+          <aside className="kv-card space-y-6 lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <p className="kv-label">Queue</p>
+              <p className="kv-label">{sites.length} sites</p>
+            </div>
+            {sites.length === 0 && <p className="text-[13px] text-mute">No sites found yet.</p>}
 
-      {suspects.length > 0 && (
-        <Section label="Other" title="Other sites">
-          <p className="text-xs text-mute">
-            &ldquo;Suspect&rdquo; sites were flagged by Hunter from Google results only. A full scan (Scan page) checks
-            them live before anything is called hacked.
-          </p>
-          {suspects.map((s) => (
-            <SiteCard key={s.host} site={s} />
-          ))}
-        </Section>
-      )}
+            {confirmed.length > 0 && (
+              <QueueGroup
+                label="Confirmed hacked sites"
+                sites={confirmed}
+                selectedHost={selected?.host ?? null}
+                onSelect={setSelectedHost}
+              />
+            )}
 
-      {lab.length > 0 && (
-        <details className="kv-card">
-          <summary className="kv-h3 cursor-pointer">Lab tests ({lab.length})</summary>
-          <div className="mt-4 space-y-4">
-            {lab.map((s) => (
-              <SiteCard key={s.host} site={s} />
-            ))}
-          </div>
-        </details>
+            {suspects.length > 0 && (
+              <QueueGroup
+                label="Other sites"
+                note="“Suspect” sites were flagged by Hunter from Google results only. A full scan (Scan page) checks them live before anything is called hacked."
+                sites={suspects}
+                selectedHost={selected?.host ?? null}
+                onSelect={setSelectedHost}
+              />
+            )}
+
+            {lab.length > 0 && (
+              <QueueGroup
+                label="Lab tests"
+                sites={lab}
+                selectedHost={selected?.host ?? null}
+                onSelect={setSelectedHost}
+              />
+            )}
+          </aside>
+
+          <div className="min-w-0">{selected ? <SiteDetail site={selected} /> : null}</div>
+        </div>
       )}
     </div>
   );

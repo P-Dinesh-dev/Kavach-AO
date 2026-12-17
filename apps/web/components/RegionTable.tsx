@@ -24,8 +24,8 @@ export default function RegionTable({ rows }: { rows: RegionRow[] }) {
               <td>{r.state}</td>
               <td className="capitalize">{r.sector}</td>
               <td className="text-right tabular-nums">{r.scanned}</td>
-              <td className={`text-right tabular-nums ${r.compromised > 0 ? "font-semibold text-signal" : ""}`}>
-                {r.compromised}
+              <td className="text-right tabular-nums">
+                {r.compromised > 0 ? <span className="kv-chip kv-chip-signal font-semibold">{r.compromised}</span> : r.compromised}
               </td>
               <td className="text-right tabular-nums">{pct(r.rate)}</td>
             </tr>

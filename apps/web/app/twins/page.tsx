@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Empty, Notice, PageHead, Section } from "@/components/ui";
+import { Empty, Notice, PageHead, Ring, Row, Section, initials } from "@/components/ui";
 import { errorMessage, getLookalikes } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { cleanDomain, similarityPercent, startTwins } from "@/lib/twins";
@@ -67,14 +67,14 @@ export default function TwinsPage() {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <PageHead
         eyebrow="Lookalikes"
         title="Domains copying official sites"
         lede="Look-alike domains copy an official site’s name to fool people."
       />
 
-      <form onSubmit={onSubmit} className="kv-card max-w-xl space-y-4">
+      <form onSubmit={onSubmit} className="kv-card kv-rise grid gap-3 md:grid-cols-[1fr_auto] md:items-end">
         <label className="block space-y-2">
           <span className="kv-label block">Check look-alikes for a site</span>
           <input
@@ -87,9 +87,9 @@ export default function TwinsPage() {
         <button type="submit" disabled={busy} className="kv-btn kv-btn-signal">
           {busy ? "Starting..." : "Start Twin Hunter"}
         </button>
-        {formError && <p className="text-sm text-signal">{formError}</p>}
+        {formError && <p className="text-[13px] text-signal md:col-span-2">{formError}</p>}
         {scanId && (
-          <p className="text-sm text-ok">
+          <p className="text-[13px] text-ok md:col-span-2">
             Started. <Link href={`/scan/${encodeURIComponent(scanId)}`} className="kv-link">Follow the run</Link>.
           </p>
         )}
@@ -109,46 +109,28 @@ export default function TwinsPage() {
         {rows && rows.length === 0 && <Empty>No look-alike domains found yet.</Empty>}
 
         {rows && rows.length > 0 && (
-          <div className="kv-card overflow-x-auto p-2">
-            <table className="kv-table">
-              <thead>
-                <tr>
-                  <th>Domain</th>
-                  <th>Looks like</th>
-                  <th>Risk score</th>
-                  <th>Age</th>
-                  <th>Verdict</th>
-                  <th>First seen</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r) => {
-                  const likely = isLikelyPhishing(r);
-                  const score = typeof r.similarity === "number" ? similarityPercent(r.similarity) : null;
-                  return (
-                    <tr key={r.domain}>
-                      <td className="break-all font-mono">{r.domain}</td>
-                      <td className="break-all font-mono">{r.resembles}</td>
-                      <td className="whitespace-nowrap">
-                        {score === null ? (
-                          "-"
-                        ) : (
-                          <span className={`kv-chip ${likely ? "bg-signal text-ink" : ""}`}>
-                            {score}% similar
-                          </span>
-                        )}
-                      </td>
-                      <td className="whitespace-nowrap">
-                        {r.age_days == null ? "-" : `${r.age_days} day${r.age_days === 1 ? "" : "s"}`}
-                      </td>
-                      <td className={likely ? "font-medium text-signal" : ""}>{r.verdict || "-"}</td>
-                      <td className="whitespace-nowrap">{formatDateTime(r.first_seen)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <ul className="flex flex-col gap-2">
+            {rows.map((r) => {
+              const likely = isLikelyPhishing(r);
+              const score = typeof r.similarity === "number" ? similarityPercent(r.similarity) : null;
+              return (
+                <li key={r.domain} className="space-y-1.5">
+                  <Row
+                    avatar={initials(r.domain)}
+                    title={r.domain}
+                    meta={`RESEMBLES ${r.resembles} · ${
+                      r.age_days == null ? "age -" : `${r.age_days} day${r.age_days === 1 ? "" : "s"} old`
+                    }`}
+                    figure={score === null ? "-" : <Ring value={score} size={48} label={`${score}%`} />}
+                    sub={`first seen ${formatDateTime(r.first_seen)}`}
+                  />
+                  <p className={`px-3 text-[13px] ${likely ? "font-medium text-signal" : "text-mute"}`}>
+                    {r.verdict || "-"}
+                  </p>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </Section>
     </div>

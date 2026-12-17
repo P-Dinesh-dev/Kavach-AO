@@ -14,7 +14,7 @@ import { layoutCampaignGraph, type CampaignEdge, type CampaignNode } from "@/lib
 const VICTIM_STYLE: CSSProperties = { borderColor: "#050506", background: "#050506", color: "#edebe6" };
 const SPAM_STYLE: CSSProperties = { borderColor: "#ff4f1a", background: "#ff4f1a", color: "#050506" };
 const IDLE_STYLE: CSSProperties = { borderColor: "rgba(5,5,6,.12)", background: "#f5f4f1", color: "#6b6962" };
-const EDGE_IDLE = "rgba(5,5,6,.25)";
+const EDGE_IDLE = "rgba(5,5,6,.2)";
 const EDGE_LINKED = "#ff4f1a";
 
 export default function CampaignGraph({
@@ -41,21 +41,21 @@ export default function CampaignGraph({
       position: { x: n.x, y: n.y },
       style: {
         width: 240,
-        borderWidth: inSelected(n.campaign) ? 3 : 2,
+        borderWidth: inSelected(n.campaign) ? 2 : 1.5,
         borderStyle: "solid",
-        borderRadius: 12,
-        padding: "8px 12px",
+        borderRadius: 999,
+        padding: "5px 14px",
         textAlign: "left",
-        fontSize: 13,
+        fontSize: 12,
         fontWeight: 600,
         ...(active ? base : IDLE_STYLE),
         opacity: active ? 1 : 0.35,
       },
       data: {
         label: (
-          <div>
+          <div className="leading-tight">
             <div className="truncate font-mono">{n.label}</div>
-            <div className="text-xs font-normal opacity-75">
+            <div className="truncate text-[10px] font-normal uppercase tracking-[0.08em] opacity-75">
               {n.type === "victim" ? "hacked site" : "spam host"} · {n.count} finding{n.count === 1 ? "" : "s"}
               {n.campaign === null ? "" : ` · network ${n.campaign}`}
             </div>
@@ -85,10 +85,10 @@ export default function CampaignGraph({
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-4 text-xs text-mute">
         <span className="flex items-center gap-2">
-          <span className="inline-block h-3 w-3 rounded-sm bg-ink" /> Hacked site
+          <span className="inline-block h-3 w-3 rounded-full bg-ink" /> Hacked site
         </span>
         <span className="flex items-center gap-2">
-          <span className="inline-block h-3 w-3 rounded-sm bg-signal" /> Spam host (gambling or fake pages)
+          <span className="inline-block h-3 w-3 rounded-full bg-signal" /> Spam host (gambling or fake pages)
         </span>
         {selected !== null && (
           <button type="button" onClick={() => onSelect(null)} className="kv-btn kv-btn-ghost kv-btn-sm">

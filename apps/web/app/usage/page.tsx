@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import GuardDemo from "@/components/GuardDemo";
-import { Empty, Notice, PageHead, Section, Stat } from "@/components/ui";
+import { Empty, Notice, PageHead, Section, Spark, Stat } from "@/components/ui";
 import { errorMessage } from "@/lib/api";
 import { COST_NOTE, formatInr, formatUsd, getUsageCosts, type UsageCosts } from "@/lib/costs";
 import { GUARD_EXPLAINER } from "@/lib/guard";
@@ -106,8 +106,14 @@ export default function UsagePage() {
   const spendUsd = costs ? `${formatUsd(costs.cost_usd)} at list price, last 31 days` : "Last 31 days, at list price";
   const attention = counts.exhausted + counts.warn;
 
+  // No daily cost series is sent, so the hero sparkline is the running total of cost by provider (largest first).
+  const cumulativeSpend = (costs?.by_provider ?? [])
+    .slice()
+    .sort((a, b) => b.cost_usd - a.cost_usd)
+    .reduce<number[]>((acc, p) => [...acc, (acc.at(-1) ?? 0) + (Number(p.cost_usd) || 0)], []);
+
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <PageHead
         eyebrow="Usage"
         title="What the agents cost"
@@ -128,8 +134,16 @@ export default function UsagePage() {
 
       {data?.note && <Notice tone="info">{data.note}</Notice>}
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label="Spend, last 31 days" value={spendInr} note={spendUsd} tone="ink" />
+      <div className="grid grid-cols-2 gap-3.5 md:grid-cols-4">
+        <Stat
+          tone="ink"
+          className="col-span-2 md:col-span-2 md:row-span-2 md:min-h-[260px]"
+          label="Spend, last 31 days"
+          value={spendInr}
+          note={spendUsd}
+        >
+          <Spark values={cumulativeSpend} height={120} />
+        </Stat>
         <Stat label="Providers" value={providers.length} note={`${groups.length} ${groups.length === 1 ? "category" : "categories"}`} />
         <Stat
           label="Needs attention"
@@ -138,36 +152,35 @@ export default function UsagePage() {
           tone={attention > 0 ? "signal" : "light"}
         />
         <Stat label="Personal details masked" value={costs?.pii_redactions ?? 0} note="Before AI calls" />
-      </div>
-
-      <div className="kv-card flex flex-wrap items-center gap-3">
-        <span className="kv-label">Status</span>
-        <ul className="flex flex-wrap gap-2 text-sm" aria-label="Provider status counts">
-          {(["exhausted", "warn", "ok", "not_configured"] as UsageStatus[]).map((s) => (
-            <li
-              key={s}
-              className={`inline-flex h-6 items-center rounded-full px-2.5 font-mono text-[10.5px] uppercase tracking-wider ring-1 ${statusBadgeClass(s)}`}
-            >
-              {STATUS_LABEL[s]}: {counts[s]}
-            </li>
-          ))}
-          {counts.unknown > 0 && (
-            <li
-              className={`inline-flex h-6 items-center rounded-full px-2.5 font-mono text-[10.5px] uppercase tracking-wider ring-1 ${statusBadgeClass("unknown")}`}
-            >
-              {STATUS_LABEL.unknown}: {counts.unknown}
-            </li>
-          )}
-        </ul>
+        <article className="kv-card flex flex-col justify-between gap-3">
+          <p className="kv-label">Status</p>
+          <ul className="flex flex-wrap gap-1.5 text-sm" aria-label="Provider status counts">
+            {(["exhausted", "warn", "ok", "not_configured"] as UsageStatus[]).map((s) => (
+              <li
+                key={s}
+                className={`inline-flex h-6 items-center rounded-full px-2.5 font-mono text-[10px] uppercase tracking-[0.08em] ring-1 ring-inset ${statusBadgeClass(s)}`}
+              >
+                {STATUS_LABEL[s]}: {counts[s]}
+              </li>
+            ))}
+            {counts.unknown > 0 && (
+              <li
+                className={`inline-flex h-6 items-center rounded-full px-2.5 font-mono text-[10px] uppercase tracking-[0.08em] ring-1 ring-inset ${statusBadgeClass("unknown")}`}
+              >
+                {STATUS_LABEL.unknown}: {counts.unknown}
+              </li>
+            )}
+          </ul>
+        </article>
       </div>
 
       {error && <Notice>API offline or unreachable: {error}</Notice>}
-      {loading && !data && <p className="text-sm text-mute">Loading usage…</p>}
+      {loading && !data && <p className="text-[13px] text-mute">Loading usage…</p>}
       {!loading && data && providers.length === 0 && <Empty>No providers reported.</Empty>}
 
       {groups.map((g) => (
         <Section key={g.category} title={g.label} label={`${g.providers.length} ${g.providers.length === 1 ? "provider" : "providers"}`}>
-          <div className="grid gap-3 md:grid-cols-2">
+          <div className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-3">
             {g.providers.map((p) => (
               <ProviderCard key={p.id} p={p} now={now} />
             ))}
@@ -177,13 +190,13 @@ export default function UsagePage() {
 
       <Section title="Model costs" label="Last 31 days">
         <div className="kv-card space-y-4">
-          <p className="text-sm leading-relaxed text-mute">{COST_NOTE}</p>
+          <p className="text-[13px] leading-relaxed text-mute">{COST_NOTE}</p>
           <CostSummary costs={costs} failed={costsError} />
         </div>
       </Section>
 
       <Section title="Privacy guard" label="Personal details">
-        <p className="text-sm leading-relaxed text-mute">{GUARD_EXPLAINER}</p>
+        <p className="text-[13px] leading-relaxed text-mute">{GUARD_EXPLAINER}</p>
         <GuardDemo />
       </Section>
     </div>
@@ -193,11 +206,11 @@ export default function UsagePage() {
 function CostSummary({ costs, failed }: { costs: UsageCosts | null | undefined; failed: boolean }) {
   if (costs === undefined) {
     return (
-      <p className="text-sm text-mute">{failed ? "Cost figures could not be loaded right now." : "Loading costs..."}</p>
+      <p className="text-[13px] text-mute">{failed ? "Cost figures could not be loaded right now." : "Loading costs..."}</p>
     );
   }
   if (costs === null) {
-    return <p className="text-sm text-mute">Cost figures are not available from this version of the API yet.</p>;
+    return <p className="text-[13px] text-mute">Cost figures are not available from this version of the API yet.</p>;
   }
 
   const rate = typeof costs.usd_inr_rate === "number" ? costs.usd_inr_rate : 85;
@@ -219,7 +232,7 @@ function CostSummary({ costs, failed }: { costs: UsageCosts | null | undefined; 
       </div>
 
       {providers.length === 0 ? (
-        <p className="text-sm text-mute">No AI calls in this period.</p>
+        <p className="text-[13px] text-mute">No AI calls in this period.</p>
       ) : (
         <div className="kv-inset overflow-x-auto p-2">
           <table className="kv-table">
@@ -252,64 +265,74 @@ function ProviderCard({ p, now }: { p: UsageProvider; now: number }) {
   const status = STATUS_ORDER.includes(p.status) ? p.status : "unknown";
   const showHintBox = status === "warn" || status === "exhausted";
   const facts = liveFacts(p.live);
+  // The rotate hint is shown up front when the key needs attention; otherwise it sits in the collapsed details.
+  const hintInDetails = !showHintBox && Boolean(p.rotate_hint);
+  const hasDetails = facts.length > 0 || hintInDetails || Boolean(p.docs_url || p.console_url);
 
   return (
-    <article className="kv-card flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <h3 className="kv-h3">{p.name}</h3>
+    <article className="kv-card flex flex-col gap-3.5">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 space-y-1.5">
+          <h3 className="kv-h3 break-words">{p.name}</h3>
+          {p.key_fingerprint && <p className="break-all font-mono text-[11px] text-mute">Key ····{p.key_fingerprint}</p>}
+        </div>
         <span
-          className={`inline-flex h-6 items-center rounded-full px-2.5 font-mono text-[10.5px] uppercase tracking-wider ring-1 ${statusBadgeClass(status)}`}
+          className={`inline-flex h-6 flex-none items-center rounded-full px-2.5 font-mono text-[10px] uppercase tracking-[0.08em] ring-1 ring-inset ${statusBadgeClass(status)}`}
         >
           {STATUS_LABEL[status]}
         </span>
-        {p.key_fingerprint && <span className="font-mono text-xs text-mute">Key ····{p.key_fingerprint}</span>}
       </div>
 
       {p.limits.length > 0 && (
-        <div className="space-y-4">
+        <div className="space-y-3">
           {p.limits.map((l, i) => (
             <LimitBar key={`${l.label}-${i}`} limit={l} now={now} />
           ))}
         </div>
       )}
 
-      {facts.length > 0 && (
-        <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-1.5 text-xs">
-          {facts.map((f) => (
-            <div key={f.key} className="contents">
-              <dt className="kv-label">{f.key}</dt>
-              <dd className={f.isError ? "w-fit rounded bg-gold/30 px-1.5 py-0.5 text-ink" : "break-all text-ink"}>
-                {f.value}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      )}
+      {showHintBox && p.rotate_hint && <p className="kv-inset p-3 text-xs leading-relaxed text-mute">{p.rotate_hint}</p>}
 
-      {showHintBox ? (
-        p.rotate_hint && <p className="kv-inset p-3 text-xs leading-relaxed text-mute">{p.rotate_hint}</p>
-      ) : (
-        p.rotate_hint && (
-          <details className="text-xs text-mute">
-            <summary className="kv-label cursor-pointer">Rotation hint</summary>
-            <p className="mt-2 leading-relaxed">{p.rotate_hint}</p>
-          </details>
-        )
-      )}
+      {hasDetails && (
+        <details className="text-xs text-mute">
+          <summary className="kv-label cursor-pointer select-none">Details</summary>
+          <div className="mt-3 space-y-3">
+            {facts.length > 0 && (
+              <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-1.5 text-xs">
+                {facts.map((f) => (
+                  <div key={f.key} className="contents">
+                    <dt className="kv-label">{f.key}</dt>
+                    <dd className={f.isError ? "w-fit rounded bg-gold/30 px-1.5 py-0.5 text-ink" : "break-all text-ink"}>
+                      {f.value}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            )}
 
-      {(p.docs_url || p.console_url) && (
-        <div className="flex flex-wrap gap-4 text-sm">
-          {p.docs_url && (
-            <a href={p.docs_url} target="_blank" rel="noopener noreferrer" className="kv-link">
-              Docs
-            </a>
-          )}
-          {p.console_url && (
-            <a href={p.console_url} target="_blank" rel="noopener noreferrer" className="kv-link">
-              Console
-            </a>
-          )}
-        </div>
+            {hintInDetails && (
+              <div>
+                <p className="kv-label">Rotation hint</p>
+                <p className="mt-1.5 leading-relaxed">{p.rotate_hint}</p>
+              </div>
+            )}
+
+            {(p.docs_url || p.console_url) && (
+              <div className="flex flex-wrap gap-4 text-sm">
+                {p.docs_url && (
+                  <a href={p.docs_url} target="_blank" rel="noopener noreferrer" className="kv-link">
+                    Docs
+                  </a>
+                )}
+                {p.console_url && (
+                  <a href={p.console_url} target="_blank" rel="noopener noreferrer" className="kv-link">
+                    Console
+                  </a>
+                )}
+              </div>
+            )}
+          </div>
+        </details>
       )}
     </article>
   );
@@ -323,7 +346,7 @@ function LimitBar({ limit, now }: { limit: UsageLimit; now: number }) {
     <div className="space-y-1.5">
       <div className="flex flex-wrap justify-between gap-x-3 gap-y-0.5 text-xs">
         <span className="font-medium text-ink">{limit.label}</span>
-        <span className="text-mute">{formatLimitText(limit)}</span>
+        <span className="font-mono text-[11px] text-mute">{formatLimitText(limit)}</span>
       </div>
       {pct === null ? (
         <p className="text-[11px] text-mute">no data yet</p>
@@ -335,12 +358,12 @@ function LimitBar({ limit, now }: { limit: UsageLimit; now: number }) {
           aria-valuemax={100}
           aria-valuenow={shown ?? 0}
           aria-valuetext={`${shown}% used`}
-          className="h-2 w-full overflow-hidden rounded-full bg-ink/8"
+          className="h-1.5 w-full overflow-hidden rounded-full bg-ink/10"
         >
           <div className={`h-full rounded-full ${barColour(pct)}`} style={{ width: `${pct}%` }} />
         </div>
       )}
-      {reset && <p className="text-[11px] text-mute">reset {reset}</p>}
+      {reset && <p className="font-mono text-[10px] uppercase tracking-[0.08em] text-mute">reset {reset}</p>}
     </div>
   );
 }

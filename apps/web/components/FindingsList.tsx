@@ -1,63 +1,60 @@
 import { evidenceUrl } from "@/lib/api";
+import { initials } from "@/components/ui";
 import type { Finding } from "@/lib/types";
-import { SeverityBadge } from "./Badges";
+
+const IMAGE = /\.(png|jpe?g|webp)$/i;
 
 export default function FindingsList({ findings }: { findings: Finding[] }) {
   const sorted = [...findings].sort((a, b) => b.severity - a.severity);
   return (
-    <div className="flex flex-col gap-3">
-      <h2 className="kv-label">Findings</h2>
-      {sorted.length === 0 && <p className="text-sm text-mute">No findings yet.</p>}
+    <section className="kv-card flex flex-col gap-3">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="kv-label">Findings</h2>
+        {sorted.length > 0 && <p className="kv-label">{sorted.length} in all</p>}
+      </div>
+      {sorted.length === 0 && <p className="text-[13px] text-mute">No findings yet.</p>}
       {sorted.length > 0 && (
-        <div className="kv-card overflow-x-auto p-2">
-          <table className="kv-table">
-            <thead>
-              <tr>
-                <th>Severity</th>
-                <th>Kind</th>
-                <th>Agent</th>
-                <th>Summary</th>
-                <th>Evidence</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sorted.map((f, i) => (
-                <tr key={`${f.agent}-${f.kind}-${i}`}>
-                  <td>
-                    <SeverityBadge severity={f.severity} />
-                  </td>
-                  <td className="font-mono text-xs">{f.kind}</td>
-                  <td>{f.agent}</td>
-                  <td>
-                    {f.summary}
-                    {f.url && <div className="mt-1 break-all font-mono text-xs text-mute">{f.url}</div>}
-                  </td>
-                  <td className="text-xs">
-                    {f.evidence
-                      .filter((p) => /\.(png|jpe?g|webp)$/i.test(p))
-                      .map((p) => (
-                        <a
-                          key={p}
-                          href={evidenceUrl(p)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="kv-link block"
-                        >
-                          screenshot
-                        </a>
-                      ))}
-                    {f.evidence.filter((p) => !/\.(png|jpe?g|webp)$/i.test(p)).length > 0 && (
-                      <span className="text-mute">
-                        {f.evidence.filter((p) => !/\.(png|jpe?g|webp)$/i.test(p)).length} other
-                      </span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ul className="flex max-h-[560px] flex-col gap-2 overflow-y-auto pr-1">
+          {sorted.map((f, i) => {
+            const images = f.evidence.filter((p) => IMAGE.test(p));
+            const others = f.evidence.length - images.length;
+            return (
+              <li key={`${f.agent}-${f.kind}-${i}`} className="flex flex-col gap-1.5">
+                <div className={`kv-row ${i === 0 ? "is-sel" : ""}`}>
+                  <span className="kv-av">{initials(f.agent)}</span>
+                  <span className="flex min-w-0 flex-col gap-1">
+                    <b className="break-words">{f.summary}</b>
+                    <small>
+                      {f.kind} · {f.agent}
+                    </small>
+                  </span>
+                  <span className="kv-fig">
+                    <span className={f.severity >= 60 ? "text-signal" : ""}>{f.severity}</span>
+                    <small className="mt-1 text-right !text-[8.5px]">{f.evidence.length} evidence</small>
+                  </span>
+                </div>
+                {(f.url || images.length > 0 || others > 0) && (
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 text-[12px]">
+                    {f.url && <span className="break-all font-mono text-[11px] text-mute">{f.url}</span>}
+                    {images.map((p) => (
+                      <a
+                        key={p}
+                        href={evidenceUrl(p)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="kv-link"
+                      >
+                        screenshot
+                      </a>
+                    ))}
+                    {others > 0 && <span className="text-mute">{others} other</span>}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       )}
-    </div>
+    </section>
   );
 }

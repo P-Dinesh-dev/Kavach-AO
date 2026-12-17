@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import CampaignGraph from "@/components/CampaignGraph";
-import { PageHead, Section, Empty, Notice } from "@/components/ui";
+import { AvatarStack, Empty, Notice, PageHead, Section, Spark, Stat, initials } from "@/components/ui";
 import { errorMessage } from "@/lib/api";
 import { getCampaigns, kindLabel, type CampaignsResponse } from "@/lib/campaigns";
 import { formatDateTime } from "@/lib/format";
@@ -31,8 +31,17 @@ export default function CampaignsPage() {
   const edges = data?.graph.edges ?? [];
   const kinds = Array.from(new Set(edges.flatMap((e) => e.kinds))).sort();
 
+  // Bento figures, all derived from the campaigns in the response.
+  const largest = campaigns.reduce<(typeof campaigns)[number] | null>(
+    (best, c) => (best === null || c.victims.length > best.victims.length ? c : best),
+    null,
+  );
+  const victimCounts = campaigns.map((c) => c.victims.length);
+  const spamHostTotal = new Set(campaigns.flatMap((c) => c.spam_hosts)).size;
+  const hackedTotal = new Set(campaigns.flatMap((c) => c.victims)).size;
+
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <PageHead
         eyebrow="Campaigns"
         title="Casino networks behind the hacks"
@@ -45,14 +54,36 @@ export default function CampaignsPage() {
 
       {data && campaigns.length === 0 && <Empty>No shared networks found yet.</Empty>}
 
+      {campaigns.length > 0 && largest && (
+        <div className="kv-rise grid gap-3.5 md:grid-cols-4">
+          <Stat
+            tone="ink"
+            className="md:col-span-2 md:row-span-2 md:min-h-[300px]"
+            label={`Largest network · ${largest.label}`}
+            value={largest.victims.length}
+            note={`${largest.victims.length} hacked site${largest.victims.length === 1 ? "" : "s"} in the largest network`}
+          >
+            <Spark values={victimCounts} height={150} />
+          </Stat>
+          <Stat label="Networks" value={campaigns.length} note="shared by the same gang" />
+          <Stat label="Spam hosts" value={spamHostTotal} note="gambling or fake pages" />
+          <Stat
+            label="Hacked sites total"
+            value={hackedTotal}
+            note="across all networks"
+            className="md:col-span-2"
+          />
+        </div>
+      )}
+
       {campaigns.length > 0 && (
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-3.5 md:grid-cols-2">
           {campaigns.map((c) => {
             const active = selected === c.id;
             return (
               <section
                 key={c.id}
-                className={`kv-card flex flex-col gap-5 ${active ? "border-signal ring-2 ring-signal/30" : ""}`}
+                className={`kv-card flex flex-col gap-4 ${active ? "border-signal ring-2 ring-signal/30" : ""}`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 space-y-2">
@@ -61,16 +92,18 @@ export default function CampaignsPage() {
                     </p>
                     <h2 className="kv-h3 break-all font-mono">{c.label}</h2>
                   </div>
-                  <div className="text-right">
-                    <p className="kv-label">Victim sites</p>
-                    <p className="kv-big">{c.victims.length}</p>
-                  </div>
+                  <AvatarStack items={c.victims.map((v) => initials(v))} />
+                </div>
+
+                <div>
+                  <p className="kv-label">Victim sites</p>
+                  <p className="kv-mid mt-1.5">{c.victims.length}</p>
                 </div>
 
                 <div className="space-y-2">
                   <p className="kv-label">Victim hosts</p>
                   {/* Plain text on purpose: victims are hacked sites, not links to follow. */}
-                  <ul className="flex flex-wrap gap-2">
+                  <ul className="flex max-h-[160px] flex-wrap gap-1.5 overflow-y-auto">
                     {c.victims.map((v) => (
                       <li key={v} className="kv-chip h-auto max-w-full break-all py-1 normal-case tracking-normal">
                         {v}
@@ -81,9 +114,9 @@ export default function CampaignsPage() {
 
                 <div className="space-y-2">
                   <p className="kv-label">Spam hosts ({c.spam_hosts.length})</p>
-                  <ul className="space-y-1 font-mono text-[12.5px] text-ink">
+                  <ul className="flex max-h-[160px] flex-wrap gap-1.5 overflow-y-auto">
                     {c.spam_hosts.map((h) => (
-                      <li key={h} className="break-all">
+                      <li key={h} className="kv-chip kv-chip-signal h-auto max-w-full break-all py-1 font-mono normal-case tracking-normal">
                         {h}
                       </li>
                     ))}

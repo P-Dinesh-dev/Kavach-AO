@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { Empty, Notice, PageHead, Section, Stat } from "@/components/ui";
+import { Dist, Empty, Notice, PageHead, Row, Section, Spark, Stat, initials } from "@/components/ui";
 import { errorMessage } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import {
@@ -15,6 +15,13 @@ import {
 } from "@/lib/memory";
 
 type Loaded = { q: string; items: MemoryItem[] } | { q: string; error: string };
+
+// Memories per site, largest first. Counted from the memories currently listed.
+function countBySite(items: MemoryItem[]): number[] {
+  const counts = new Map<string, number>();
+  for (const m of items) counts.set(m.subject, (counts.get(m.subject) ?? 0) + 1);
+  return [...counts.values()].sort((a, b) => b - a);
+}
 
 export default function MemoryPage() {
   const [stats, setStats] = useState<MemoryStats | null>(null);
@@ -63,24 +70,40 @@ export default function MemoryPage() {
   }
 
   const kinds = stats ? Object.entries(stats.by_kind).sort((a, b) => b[1] - a[1]) : [];
+  const listed = current && !("error" in current) ? current.items : [];
+  const siteCounts = countBySite(listed);
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <PageHead eyebrow="Memory" title="What the agents remember" lede={MEMORY_EXPLAINER} />
 
       {statsError && <Notice>API offline or unreachable: {statsError}</Notice>}
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-        <Stat label="Total memories" value={stats?.total ?? "–"} tone="ink" />
-        <Stat label="Sites" value={stats?.subjects ?? "–"} />
+      <div className="grid grid-cols-2 gap-3.5 md:grid-cols-3">
         <Stat
-          label="Kinds"
-          value={stats ? kinds.length : "–"}
-          note={kinds.length === 0 ? "None yet" : kinds.map(([kind, n]) => `${kindLabel(kind)} ${n}`).join(" · ")}
-        />
+          tone="ink"
+          className="col-span-2 md:col-span-2 md:row-span-2 md:min-h-[300px]"
+          label="Total memories"
+          value={stats?.total ?? "–"}
+          note={siteCounts.length > 0 ? "Memories per site in the list below, largest first" : undefined}
+        >
+          <Spark values={siteCounts} height={130} />
+        </Stat>
+        <Stat label="Sites" value={stats?.subjects ?? "–"} className="col-span-2 md:col-span-1" />
+        <article className="kv-card col-span-2 flex flex-col gap-3 md:col-span-1">
+          <div className="flex items-end justify-between gap-3">
+            <p className="kv-label">Kinds</p>
+            <p className="kv-kpi">{stats ? kinds.length : "–"}</p>
+          </div>
+          {kinds.length === 0 ? (
+            <p className="text-[12.5px] text-mute">None yet</p>
+          ) : (
+            <Dist rows={kinds.map(([kind, n]) => ({ label: kindLabel(kind), value: n, tone: "ink" as const }))} />
+          )}
+        </article>
       </div>
 
-      <form onSubmit={onSubmit} className="flex flex-wrap items-center gap-2">
+      <form onSubmit={onSubmit} className="kv-card flex flex-wrap items-center gap-2">
         <label htmlFor="memory-query" className="sr-only">
           Search memory
         </label>
@@ -110,30 +133,29 @@ export default function MemoryPage() {
       </form>
 
       <Section label="Recall" title={applied ? `Most similar to "${applied}"` : "Most recent"}>
-        {current === null && <p className="text-sm text-mute">Loading...</p>}
+        {current === null && <p className="text-[13px] text-mute">Loading...</p>}
         {current && "error" in current && <Notice>API offline or unreachable: {current.error}</Notice>}
         {current && !("error" in current) && current.items.length === 0 && (
           <Empty>{applied ? "Nothing similar has been remembered yet." : "Nothing has been remembered yet."}</Empty>
         )}
         {current && !("error" in current) && current.items.length > 0 && (
-          <ul className="grid gap-3 md:grid-cols-2">
-            {current.items.map((m) => {
+          <ul className="grid gap-3.5 lg:grid-cols-2">
+            {current.items.map((m, i) => {
               const sim = similarityText(m.score);
               return (
-                <li key={m.id} className="kv-card flex flex-col gap-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0 space-y-1">
-                      <p className="kv-label">
-                        {kindLabel(m.kind)} · last seen {formatDateTime(m.last_seen)}
-                      </p>
-                      <p className="break-all font-mono text-xs text-ink">{m.subject}</p>
-                    </div>
-                    {sim && <span className="kv-chip shrink-0">{sim}</span>}
-                  </div>
-                  <p className="break-words text-[15px] leading-relaxed text-ink">{m.content}</p>
-                  <p className="kv-label mt-auto">
-                    seen {m.hits} {m.hits === 1 ? "time" : "times"}
-                  </p>
+                <li key={m.id} className="flex flex-col gap-2">
+                  <Row
+                    avatar={initials(m.subject)}
+                    title={m.subject}
+                    selected={i === 0}
+                    figure={sim ?? undefined}
+                    meta={
+                      <span className="block whitespace-normal break-words">
+                        {`${kindLabel(m.kind)} · last seen ${formatDateTime(m.last_seen)} · seen ${m.hits} ${m.hits === 1 ? "time" : "times"}`}
+                      </span>
+                    }
+                  />
+                  <p className="break-words px-3 text-[13px] leading-relaxed text-mute">{m.content}</p>
                 </li>
               );
             })}

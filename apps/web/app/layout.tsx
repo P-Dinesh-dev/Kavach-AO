@@ -17,7 +17,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <Rail />
           <div className="flex min-w-0 flex-1 flex-col">
             <Nav />
-            <main className="mx-auto w-full max-w-[1320px] flex-1 space-y-8 px-4 py-6 md:px-8 md:py-10">
+            <main className="mx-auto w-full max-w-[1440px] flex-1 space-y-6 px-4 py-5 md:px-6 md:py-6">
               <AuthGate>{children}</AuthGate>
             </main>
           </div>

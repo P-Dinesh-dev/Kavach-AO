@@ -6,7 +6,7 @@ import { PageHead, Section } from "@/components/ui";
 
 function Term({ word, children }: { word: string; children: string }) {
   return (
-    <li className="text-[14px] leading-relaxed">
+    <li className="text-[13px] leading-relaxed">
       <span className="font-semibold">{word}</span>: {children}
     </li>
   );
@@ -14,13 +14,13 @@ function Term({ word, children }: { word: string; children: string }) {
 
 function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
   return (
-    <section className="kv-card grid gap-4 md:grid-cols-[96px_1fr] md:gap-8 md:p-8">
-      <p className="kv-big text-[56px] text-mute/50 md:text-[72px]" aria-hidden="true">
+    <section className="kv-card flex flex-col gap-3">
+      <p className="kv-mid text-ink/20" aria-hidden="true">
         {String(n).padStart(2, "0")}
       </p>
-      <div className="space-y-4">
-        <h2 className="kv-h2 text-[22px] md:text-[26px]">{title}</h2>
-        <div className="space-y-3 text-[15px] leading-relaxed text-ink/80">{children}</div>
+      <div className="space-y-2.5">
+        <h2 className="kv-h3">{title}</h2>
+        <div className="space-y-2.5 text-[13px] leading-relaxed text-mute">{children}</div>
       </div>
     </section>
   );
@@ -36,8 +36,8 @@ export default function GuidePage() {
       />
 
       <Section label="Know the signs" title="What these hacks usually look like">
-        <div className="kv-card-ink space-y-4 md:p-8">
-          <ul className="space-y-4 text-[15px] leading-relaxed">
+        <div className="kv-card-ink space-y-4">
+          <ul className="space-y-4 text-[13px] leading-relaxed">
             <li>
               <span className="kv-h3 mr-1 text-signal">Cloaking.</span>
               The attacker shows a different page to different visitors. Google&apos;s search robot sees pages about
@@ -53,14 +53,14 @@ export default function GuidePage() {
               Spam words and links are added to pages that you never wrote, often in hidden parts of the page.
             </li>
           </ul>
-          <p className="border-t border-line-ink pt-4 text-[15px] text-mute-ink">
+          <p className="border-t border-line-ink pt-4 text-[13px] text-mute-ink">
             Do not open the spam links. Copy their addresses into a note and report them instead.
           </p>
         </div>
       </Section>
 
       <Section label="Steps" title="Work through them in order">
-        <div className="space-y-4">
+        <div className="grid gap-3.5 md:grid-cols-2">
           <Step n={1} title="Take a backup first">
             <p>
               Copy the whole website and its database to a safe place, such as a separate drive or a backup service. Do

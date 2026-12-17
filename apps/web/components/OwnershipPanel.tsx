@@ -69,7 +69,7 @@ export default function OwnershipPanel({ domain, onVerified }: { domain: string;
   const verified = result?.verified ?? info?.verified ?? false;
 
   return (
-    <div className="kv-card space-y-4 text-sm">
+    <div className="kv-card space-y-3 text-[13px]">
       <h3 className="kv-h3">Owner verification: {domain}</h3>
 
       {loadError && <Notice>Could not load the record: {loadError}</Notice>}
@@ -83,17 +83,17 @@ export default function OwnershipPanel({ domain, onVerified }: { domain: string;
 
       {info && !verified && (
         <form
-          className="space-y-4"
+          className="space-y-3"
           onSubmit={(e) => {
             e.preventDefault();
             void onCheck();
           }}
         >
-          <p>Ask the site&apos;s IT team to add this DNS TXT record, then press Check.</p>
-          <dl className="grid gap-4">
-            <div className="space-y-1.5">
+          <p className="text-mute">Ask the site&apos;s IT team to add this DNS TXT record, then press Check.</p>
+          <dl className="grid gap-3">
+            <div className="space-y-1">
               <dt className="kv-label">Record name</dt>
-              <dd className="flex flex-wrap items-center gap-2">
+              <dd className="flex items-center gap-2">
                 <input
                   readOnly
                   value={info.record_name}
@@ -104,9 +104,9 @@ export default function OwnershipPanel({ domain, onVerified }: { domain: string;
                 <CopyButton text={info.record_name} label="record name" />
               </dd>
             </div>
-            <div className="space-y-1.5">
+            <div className="space-y-1">
               <dt className="kv-label">Record value</dt>
-              <dd className="flex flex-wrap items-center gap-2">
+              <dd className="flex items-center gap-2">
                 <input
                   readOnly
                   value={info.record_value}
@@ -118,7 +118,7 @@ export default function OwnershipPanel({ domain, onVerified }: { domain: string;
               </dd>
             </div>
           </dl>
-          <p className="text-xs text-mute">
+          <p className="text-[11.5px] text-mute">
             The value is a random code. It does not give Kavach any access to the site. DNS changes can take a few
             hours to show up, so press Check again later if needed.
           </p>

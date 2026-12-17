@@ -14,20 +14,20 @@ export default function EvidenceTray({ items }: { items: EvidenceItem[] }) {
   const [open, setOpen] = useState<EvidenceItem | null>(null);
 
   return (
-    <div className="kv-card flex flex-col gap-3">
+    <section className="kv-card flex min-w-0 flex-col gap-3">
       <h2 className="kv-label">Evidence</h2>
-      {items.length === 0 && <p className="text-sm text-mute">No screenshots yet.</p>}
+      {items.length === 0 && <p className="text-[13px] text-mute">No screenshots yet.</p>}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {items.map((it) => (
           <button
             key={`${it.path}-${it.ts}`}
             type="button"
             onClick={() => setOpen(it)}
-            className="flex flex-col overflow-hidden rounded-xl border border-line bg-paper-2 text-left transition-colors hover:border-ink/30"
+            className="kv-tile flex flex-col text-left transition-transform duration-200 hover:-translate-y-0.5"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={evidenceUrl(it.path)} alt={it.label} className="h-24 w-full object-cover" />
-            <span className="kv-label truncate px-2 py-1.5 text-[10px]">
+            <span className="kv-label truncate px-2.5 py-2 text-[10px] text-mute-ink">
               <span className={`font-semibold ${agentColour(it.agent)}`}>{it.agent}</span>{" "}
               {it.profile ? PROFILE_LABELS[it.profile] ?? it.profile : it.label}
             </span>
@@ -51,6 +51,6 @@ export default function EvidenceTray({ items }: { items: EvidenceItem[] }) {
           </div>
         </div>
       )}
-    </div>
+    </section>
   );
 }
