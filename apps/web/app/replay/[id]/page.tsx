@@ -3,6 +3,7 @@
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import AgentTheatre from "@/components/AgentTheatre";
+import { Notice, PageHead, Section } from "@/components/ui";
 import { errorMessage, getEvents } from "@/lib/api";
 import type { Event } from "@/lib/types";
 
@@ -51,61 +52,90 @@ export default function ReplayPage() {
   const shown = events ? events.slice(0, cursor) : [];
 
   return (
-    <div className="space-y-4">
-      <header className="flex flex-wrap items-baseline justify-between gap-2">
-        <h1 className="text-2xl font-semibold">Replay</h1>
-        <code className="text-xs text-slate-500">{id}</code>
-      </header>
+    <div className="space-y-8">
+      <PageHead
+        eyebrow="Scan replay"
+        title="Replay"
+        lede="Step through the agents' events in the order they happened, at your own pace."
+        actions={<code className="kv-chip">{id}</code>}
+      />
 
-      {error && <p className="text-sm text-amber-800">API offline or unreachable: {error}</p>}
-      {!error && events === null && <p className="text-sm text-slate-500">Loading events...</p>}
+      {error && <Notice>API offline or unreachable: {error}</Notice>}
+      {!error && events === null && <p className="text-sm text-mute">Loading events...</p>}
 
       {events && (
         <>
-          <div className="flex flex-wrap items-center gap-3 rounded border border-slate-200 bg-white p-3 text-sm">
-            <button
-              type="button"
-              onClick={() => {
-                if (finished) {
+          <div className="kv-card space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (finished) {
+                    setCursor(0);
+                    setPlaying(true);
+                  } else {
+                    setPlaying((p) => !p);
+                  }
+                }}
+                className="kv-btn kv-btn-signal"
+              >
+                {isPlaying ? "Pause" : finished ? "Replay again" : "Play"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPlaying(false);
                   setCursor(0);
-                  setPlaying(true);
-                } else {
-                  setPlaying((p) => !p);
-                }
-              }}
-              className="rounded bg-slate-900 px-3 py-1 font-medium text-white"
-            >
-              {isPlaying ? "Pause" : finished ? "Replay again" : "Play"}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setPlaying(false);
-                setCursor(0);
-              }}
-              className="rounded border border-slate-300 px-3 py-1"
-            >
-              Reset
-            </button>
-            <div className="flex items-center gap-1">
-              <span className="text-slate-500">Speed</span>
-              {SPEEDS.map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => setSpeed(s)}
-                  className={`rounded px-2 py-1 ${speed === s ? "bg-slate-900 text-white" : "border border-slate-300"}`}
-                >
-                  {s}x
-                </button>
-              ))}
+                }}
+                className="kv-btn kv-btn-ghost"
+              >
+                Reset
+              </button>
+              <div className="flex items-center gap-1.5">
+                <span className="kv-label mr-1">Speed</span>
+                {SPEEDS.map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => setSpeed(s)}
+                    className={`kv-btn kv-btn-sm ${speed === s ? "" : "kv-btn-ghost"}`}
+                  >
+                    {s}x
+                  </button>
+                ))}
+              </div>
+              <span className="kv-label ml-auto">
+                {cursor} / {total} events
+              </span>
             </div>
-            <span className="ml-auto text-slate-500">
-              {cursor} / {total} events
-            </span>
+            <div
+              className="h-1.5 w-full overflow-hidden rounded-full bg-ink/10"
+              role="progressbar"
+              aria-label="Replay progress"
+              aria-valuemin={0}
+              aria-valuemax={total}
+              aria-valuenow={cursor}
+            >
+              <div
+                className="h-full rounded-full bg-signal transition-[width] duration-300"
+                style={{ width: `${total > 0 ? (cursor / total) * 100 : 0}%` }}
+              />
+            </div>
           </div>
 
           <AgentTheatre scanId={id} events={shown} />
+
+          <Section label="Event log" title="Events">
+            <div className="kv-term max-h-72 overflow-y-auto">
+              {shown.length === 0 && <p className="text-mute-ink">Press play to start the replay.</p>}
+              {shown.map((e) => (
+                <p key={e.id} className="break-words">
+                  <span className="text-mute-ink">{new Date(e.ts).toLocaleTimeString("en-GB", { hour12: false })}</span>{" "}
+                  <span className="text-signal">{e.agent}</span> {e.message}
+                </p>
+              ))}
+            </div>
+          </Section>
         </>
       )}
     </div>

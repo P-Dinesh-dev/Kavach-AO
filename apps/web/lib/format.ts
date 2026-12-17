@@ -16,36 +16,36 @@ export function formatDateTime(ts: string | null | undefined): string {
 export function levelClass(level: Level | null | undefined): string {
   switch (level) {
     case "green":
-      return "bg-green-100 text-green-800 ring-green-300";
+      return "bg-ok/12 text-ok ring-ok/30";
     case "amber":
-      return "bg-amber-100 text-amber-900 ring-amber-300";
+      return "bg-gold/25 text-amber-800 ring-gold/50";
     case "red":
-      return "bg-red-100 text-red-800 ring-red-300";
+      return "bg-signal text-ink ring-signal";
     default:
-      return "bg-slate-100 text-slate-700 ring-slate-300";
+      return "bg-ink/5 text-slate-700 ring-line";
   }
 }
 
 export function severityClass(severity: number): string {
-  if (severity >= 70) return "bg-red-100 text-red-800 ring-red-300";
-  if (severity >= 40) return "bg-amber-100 text-amber-900 ring-amber-300";
-  return "bg-slate-100 text-slate-700 ring-slate-300";
+  if (severity >= 70) return "bg-signal text-ink ring-signal";
+  if (severity >= 40) return "bg-gold/25 text-amber-800 ring-gold/50";
+  return "bg-ink/5 text-slate-700 ring-line";
 }
 
 export function stateClass(state: string | null): string {
   switch (state) {
     case "running":
-      return "bg-blue-100 text-blue-800 ring-blue-300";
+      return "bg-ink text-paper ring-ink";
     case "done":
-      return "bg-green-100 text-green-800 ring-green-300";
+      return "bg-ok/12 text-ok ring-ok/30";
     case "failed":
-      return "bg-red-100 text-red-800 ring-red-300";
+      return "bg-signal text-ink ring-signal";
     case "skipped":
-      return "bg-slate-100 text-slate-500 ring-slate-300";
+      return "bg-ink/5 text-mute ring-line";
     case "queued":
-      return "bg-slate-100 text-slate-700 ring-slate-300";
+      return "bg-ink/5 text-slate-700 ring-line";
     default:
-      return "bg-white text-slate-500 ring-slate-200";
+      return "bg-card text-mute ring-line";
   }
 }
 

@@ -62,7 +62,7 @@ export const VERDICT_COPY: Record<CheckVerdict, VerdictCopy> = {
 };
 
 export const TONE_CLASS: Record<Tone, string> = {
-  red: "border-red-400 bg-red-50 text-red-900",
-  amber: "border-amber-400 bg-amber-50 text-amber-900",
-  green: "border-green-500 bg-green-50 text-green-900",
+  red: "border-signal/50 bg-signal-soft text-ink",
+  amber: "border-gold/60 bg-gold/15 text-ink",
+  green: "border-ok/50 bg-ok/10 text-ink",
 };

@@ -67,13 +67,13 @@ export function normalizeStatus(s: string | null | undefined): UsageStatus {
 export function statusBadgeClass(s: string | null | undefined): string {
   switch (normalizeStatus(s)) {
     case "exhausted":
-      return "bg-red-100 text-red-800 ring-red-300";
+      return "bg-signal-soft text-signal ring-signal/40";
     case "warn":
-      return "bg-amber-100 text-amber-900 ring-amber-300";
+      return "bg-gold/25 text-ink ring-gold/60";
     case "ok":
-      return "bg-emerald-100 text-emerald-800 ring-emerald-300";
+      return "bg-ok/15 text-ok ring-ok/40";
     default:
-      return "bg-slate-100 text-slate-700 ring-slate-300";
+      return "bg-ink/5 text-mute ring-line";
   }
 }
 
@@ -121,10 +121,10 @@ function clamp(n: number): number {
 
 /** Tailwind background class for a progress bar. Null (no data) is grey. */
 export function barColour(percent: number | null): string {
-  if (percent === null) return "bg-slate-300";
-  if (percent >= 100) return "bg-red-600";
-  if (percent >= 80) return "bg-amber-500";
-  return "bg-emerald-600";
+  if (percent === null) return "bg-ink/20";
+  if (percent >= 100) return "bg-signal";
+  if (percent >= 80) return "bg-gold";
+  return "bg-ok";
 }
 
 export function formatNumber(n: number): string {

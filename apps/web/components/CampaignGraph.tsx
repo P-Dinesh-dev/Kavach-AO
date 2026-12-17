@@ -1,6 +1,6 @@
 "use client";
 
-// React Flow view of the shared networks. Victim sites are blue, spam hosts are red.
+// React Flow view of the shared networks. Victim sites are ink nodes, spam hosts are signal nodes.
 // The selected campaign is highlighted; the rest of the graph is faded. Layout: lib/campaigns.ts.
 
 import { useMemo, type CSSProperties } from "react";
@@ -10,9 +10,12 @@ import { layoutCampaignGraph, type CampaignEdge, type CampaignNode } from "@/lib
 
 // Inline styles, not Tailwind classes: React Flow's own stylesheet is unlayered and would win
 // over Tailwind v4's layered utilities (same reason as AgentGraph.tsx).
-const VICTIM_STYLE: CSSProperties = { borderColor: "#2563eb", background: "#eff6ff", color: "#1e3a8a" };
-const SPAM_STYLE: CSSProperties = { borderColor: "#dc2626", background: "#fef2f2", color: "#7f1d1d" };
-const IDLE_STYLE: CSSProperties = { borderColor: "#cbd5e1", background: "#ffffff", color: "#475569" };
+// Literal colours are the design tokens: ink #050506, paper #edebe6, signal #ff4f1a, mute #6b6962.
+const VICTIM_STYLE: CSSProperties = { borderColor: "#050506", background: "#050506", color: "#edebe6" };
+const SPAM_STYLE: CSSProperties = { borderColor: "#ff4f1a", background: "#ff4f1a", color: "#050506" };
+const IDLE_STYLE: CSSProperties = { borderColor: "rgba(5,5,6,.12)", background: "#f5f4f1", color: "#6b6962" };
+const EDGE_IDLE = "rgba(5,5,6,.25)";
+const EDGE_LINKED = "#ff4f1a";
 
 export default function CampaignGraph({
   nodes,
@@ -40,8 +43,8 @@ export default function CampaignGraph({
         width: 240,
         borderWidth: inSelected(n.campaign) ? 3 : 2,
         borderStyle: "solid",
-        borderRadius: 8,
-        padding: "6px 10px",
+        borderRadius: 12,
+        padding: "8px 12px",
         textAlign: "left",
         fontSize: 13,
         fontWeight: 600,
@@ -71,7 +74,7 @@ export default function CampaignGraph({
       type: "default",
       animated: linked,
       style: {
-        stroke: linked ? "#b91c1c" : "#94a3b8",
+        stroke: linked ? EDGE_LINKED : EDGE_IDLE,
         strokeWidth: linked ? 2.5 : 1.5,
         opacity: selected === null || linked ? 1 : 0.25,
       },
@@ -79,24 +82,21 @@ export default function CampaignGraph({
   });
 
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600">
-        <span className="flex items-center gap-1">
-          <span className="inline-block h-3 w-3 rounded-sm border-2 border-blue-600 bg-blue-50" /> Hacked site
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-4 text-xs text-mute">
+        <span className="flex items-center gap-2">
+          <span className="inline-block h-3 w-3 rounded-sm bg-ink" /> Hacked site
         </span>
-        <span className="flex items-center gap-1">
-          <span className="inline-block h-3 w-3 rounded-sm border-2 border-red-600 bg-red-50" /> Spam host (gambling or fake pages)
+        <span className="flex items-center gap-2">
+          <span className="inline-block h-3 w-3 rounded-sm bg-signal" /> Spam host (gambling or fake pages)
         </span>
         {selected !== null && (
-          <button type="button" onClick={() => onSelect(null)} className="underline">
+          <button type="button" onClick={() => onSelect(null)} className="kv-btn kv-btn-ghost kv-btn-sm">
             Show all networks
           </button>
         )}
       </div>
-      <div
-        style={{ height: layout.height }}
-        className="w-full overflow-hidden rounded border border-slate-200 bg-white"
-      >
+      <div style={{ height: layout.height }} className="kv-card w-full overflow-hidden p-0">
         <ReactFlow
           nodes={rfNodes}
           edges={rfEdges}
@@ -112,7 +112,7 @@ export default function CampaignGraph({
           }}
           proOptions={{ hideAttribution: true }}
         >
-          <Background gap={24} size={1} />
+          <Background gap={24} size={1} color="rgba(5,5,6,.12)" />
         </ReactFlow>
       </div>
     </div>

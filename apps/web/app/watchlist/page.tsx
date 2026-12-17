@@ -4,11 +4,10 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { LevelBadge } from "@/components/Badges";
 import OwnershipPanel from "@/components/OwnershipPanel";
+import { Empty, Notice, PageHead } from "@/components/ui";
 import { errorMessage } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { listWatchRows, recheckDomain, setReported, type WatchRow } from "@/lib/watchlist";
-
-const COLUMNS = 7;
 
 function WatchRowView({ row, onChange }: { row: WatchRow; onChange: (r: WatchRow) => void }) {
   const [busy, setBusy] = useState<"report" | "recheck" | null>(null);
@@ -46,112 +45,116 @@ function WatchRowView({ row, onChange }: { row: WatchRow; onChange: (r: WatchRow
   }
 
   return (
-    <>
-      <tr className="border-b border-slate-100 align-top">
-        <td className="py-1 pr-2 break-all">{row.domain}</td>
-        <td className="py-1 pr-2">
-          <LevelBadge level={row.level} />
-          {cleanOnRecheck && (
-            <span className="mt-1 block text-xs text-green-800">
-              Clean on re-check
-              {row.notes ? <span className="block text-slate-500">{row.notes}</span> : null}
-            </span>
-          )}
-        </td>
-        <td className="py-1 pr-2">{row.risk_score ?? "-"}</td>
-        <td className="py-1 pr-2">{row.headline ?? ""}</td>
-        <td className="py-1 pr-2 whitespace-nowrap">{formatDateTime(row.last_scan)}</td>
-        <td className="py-1 pr-2">
-          {row.scan_id ? (
-            <Link href={`/scan/${encodeURIComponent(row.scan_id)}/verdict`} className="text-blue-700 underline">
-              verdict
-            </Link>
-          ) : (
-            "-"
-          )}
-        </td>
-        <td className="py-1 space-y-2 text-xs">
-          {/* Reporting to CERT-In */}
-          <div>
-            {reportedOn ? (
-              <span className="text-slate-700">
-                Reported on {reportedOn}{" "}
-                <button
-                  type="button"
-                  onClick={() => onReport(false)}
-                  disabled={busy !== null}
-                  className="text-blue-700 underline disabled:opacity-50"
-                >
-                  Undo
-                </button>
-              </span>
-            ) : (
-              <button
-                type="button"
-                onClick={() => onReport(true)}
-                disabled={busy !== null}
-                className="rounded border border-slate-300 px-2 py-1 text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-              >
-                {busy === "report" ? "Saving..." : "Mark as reported"}
-              </button>
+    <div className="space-y-3">
+      <article className="kv-card space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0 space-y-3">
+            <p className="kv-h3 break-all font-mono">{row.domain}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <LevelBadge level={row.level} />
+              {row.verified_owner && <span className="kv-chip text-ok">Owner: verified</span>}
+            </div>
+          </div>
+          <div className="text-right">
+            <p className="kv-label">Risk</p>
+            <p className={`kv-big ${row.level === "red" ? "text-signal" : ""}`}>{row.risk_score ?? "-"}</p>
+          </div>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-1">
+            <p className="kv-label">Headline</p>
+            <p className="text-[14px] leading-relaxed text-ink">{row.headline ?? ""}</p>
+            {cleanOnRecheck && (
+              <p className="pt-1 text-[12.5px] text-ok">
+                Clean on re-check
+                {row.notes ? <span className="block text-mute">{row.notes}</span> : null}
+              </p>
             )}
           </div>
+          <div className="space-y-1">
+            <p className="kv-label">Last scan</p>
+            <p className="text-[14px] text-ink">{formatDateTime(row.last_scan)}</p>
+            <p className="pt-1 text-[12.5px] text-mute">
+              {row.scan_id ? (
+                <Link href={`/scan/${encodeURIComponent(row.scan_id)}/verdict`} className="kv-link">
+                  verdict
+                </Link>
+              ) : (
+                "-"
+              )}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
+          {/* Reporting to CERT-In */}
+          {reportedOn ? (
+            <span className="flex flex-wrap items-center gap-2 text-[12.5px] text-mute">
+              Reported on {reportedOn}
+              <button
+                type="button"
+                onClick={() => onReport(false)}
+                disabled={busy !== null}
+                className="kv-btn kv-btn-ghost kv-btn-sm"
+              >
+                Undo
+              </button>
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onReport(true)}
+              disabled={busy !== null}
+              className="kv-btn kv-btn-ghost kv-btn-sm"
+            >
+              {busy === "report" ? "Saving..." : "Mark as reported"}
+            </button>
+          )}
 
           {/* Re-check */}
-          <div>
-            {scanId ? (
-              <Link href={`/scan/${encodeURIComponent(scanId)}`} className="text-blue-700 underline">
-                Scan started
-              </Link>
-            ) : (
-              <button
-                type="button"
-                onClick={onRecheck}
-                disabled={busy !== null}
-                className="rounded border border-slate-300 px-2 py-1 text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-              >
-                {busy === "recheck" ? "Starting..." : "Re-check now"}
-              </button>
-            )}
-          </div>
-
-          {/* Cleaning hint */}
-          <div className="text-slate-500">
-            Cleaned?{" "}
-            <Link href="/guide" className="text-blue-700 underline">
-              See how to clean a hacked site
+          {scanId ? (
+            <Link href={`/scan/${encodeURIComponent(scanId)}`} className="kv-btn kv-btn-ghost kv-btn-sm">
+              Scan started
             </Link>
-          </div>
+          ) : (
+            <button
+              type="button"
+              onClick={onRecheck}
+              disabled={busy !== null}
+              className="kv-btn kv-btn-ghost kv-btn-sm"
+            >
+              {busy === "recheck" ? "Starting..." : "Re-check now"}
+            </button>
+          )}
 
           {/* Owner */}
-          <div>
-            {row.verified_owner ? (
-              <span className="inline-block rounded bg-green-100 px-2 py-0.5 font-medium text-green-800 ring-1 ring-inset ring-green-300">
-                Owner: verified
-              </span>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setShowOwner((v) => !v)}
-                aria-expanded={showOwner}
-                className="rounded border border-slate-300 px-2 py-1 text-slate-700 hover:bg-slate-50"
-              >
-                {showOwner ? "Hide owner verification" : "Owner verification"}
-              </button>
-            )}
-          </div>
+          {!row.verified_owner && (
+            <button
+              type="button"
+              onClick={() => setShowOwner((v) => !v)}
+              aria-expanded={showOwner}
+              className="kv-btn kv-btn-ghost kv-btn-sm"
+            >
+              {showOwner ? "Hide owner verification" : "Owner verification"}
+            </button>
+          )}
+        </div>
 
-          {actionError && <p className="text-red-700">{actionError}</p>}
-        </td>
-      </tr>
+        <p className="text-[12.5px] text-mute">
+          Cleaned?{" "}
+          <Link href="/guide" className="kv-link">
+            See how to clean a hacked site
+          </Link>
+        </p>
+
+        {actionError && <p className="text-sm text-signal">{actionError}</p>}
+      </article>
+
       {showOwner && !row.verified_owner && (
-        <tr className="border-b border-slate-100">
-          <td colSpan={COLUMNS} className="py-2">
-            <OwnershipPanel domain={row.domain} onVerified={() => onChange({ ...row, verified_owner: true })} />
-          </td>
-        </tr>
+        <OwnershipPanel domain={row.domain} onVerified={() => onChange({ ...row, verified_owner: true })} />
       )}
-    </>
+    </div>
   );
 }
 
@@ -178,37 +181,22 @@ export default function WatchlistPage() {
   }
 
   return (
-    <div className="space-y-4">
-      <h1 className="text-2xl font-semibold">Watchlist</h1>
-      <p className="text-sm text-slate-600">
-        Sites confirmed as red, kept for follow-up. Mark a site as reported once you have told its IT team or
-        CERT-In, then re-check it after cleaning.
-      </p>
+    <div className="space-y-8">
+      <PageHead
+        eyebrow="Watchlist"
+        title="Red sites, kept for follow-up"
+        lede="Sites confirmed as red, kept for follow-up. Mark a site as reported once you have told its IT team or CERT-In, then re-check it after cleaning."
+      />
 
-      {error && <p className="text-sm text-amber-800">API offline or unreachable: {error}</p>}
-      {!error && items === null && <p className="text-sm text-slate-500">Loading...</p>}
-      {items && items.length === 0 && <p className="text-sm text-slate-400">The watchlist is empty.</p>}
+      {error && <Notice>API offline or unreachable: {error}</Notice>}
+      {!error && items === null && <p className="kv-label">Loading...</p>}
+      {items && items.length === 0 && <Empty>The watchlist is empty.</Empty>}
 
       {items && items.length > 0 && (
-        <div className="overflow-x-auto rounded border border-slate-200 bg-white p-3">
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr className="border-b border-slate-200 text-left text-xs text-slate-500">
-                <th className="py-1 pr-2">Domain</th>
-                <th className="py-1 pr-2">Level</th>
-                <th className="py-1 pr-2">Risk</th>
-                <th className="py-1 pr-2">Headline</th>
-                <th className="py-1 pr-2">Last scan</th>
-                <th className="py-1 pr-2">Scan</th>
-                <th className="py-1">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((w, i) => (
-                <WatchRowView key={`${w.domain}-${i}`} row={w} onChange={(next) => replaceRow(i, next)} />
-              ))}
-            </tbody>
-          </table>
+        <div className="grid gap-4">
+          {items.map((w, i) => (
+            <WatchRowView key={`${w.domain}-${i}`} row={w} onChange={(next) => replaceRow(i, next)} />
+          ))}
         </div>
       )}
     </div>

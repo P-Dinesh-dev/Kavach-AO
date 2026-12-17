@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import CampaignGraph from "@/components/CampaignGraph";
+import { PageHead, Section, Empty, Notice } from "@/components/ui";
 import { errorMessage } from "@/lib/api";
 import { getCampaigns, kindLabel, type CampaignsResponse } from "@/lib/campaigns";
 import { formatDateTime } from "@/lib/format";
@@ -31,64 +32,74 @@ export default function CampaignsPage() {
   const kinds = Array.from(new Set(edges.flatMap((e) => e.kinds))).sort();
 
   return (
-    <div className="space-y-6">
-      <div className="space-y-1">
-        <h1 className="text-2xl font-semibold">Campaigns</h1>
-        <p className="text-sm text-slate-700">
-          Sites hacked by the same gang: they send visitors to the same gambling sites.
-        </p>
-        {data && <p className="text-xs text-slate-500">Updated {formatDateTime(data.generated_at)}</p>}
-      </div>
+    <div className="space-y-8">
+      <PageHead
+        eyebrow="Campaigns"
+        title="Casino networks behind the hacks"
+        lede="Sites hacked by the same gang: they send visitors to the same gambling sites."
+        actions={data ? <p className="kv-label">Updated {formatDateTime(data.generated_at)}</p> : undefined}
+      />
 
-      {error && <p className="text-sm text-amber-800">API offline or unreachable: {error}</p>}
-      {!error && data === null && <p className="text-sm text-slate-500">Loading...</p>}
+      {error && <Notice>API offline or unreachable: {error}</Notice>}
+      {!error && data === null && <p className="kv-label">Loading...</p>}
 
-      {data && campaigns.length === 0 && (
-        <p className="text-sm text-slate-400">No shared networks found yet.</p>
-      )}
+      {data && campaigns.length === 0 && <Empty>No shared networks found yet.</Empty>}
 
       {campaigns.length > 0 && (
-        <div className="grid gap-3 md:grid-cols-2">
+        <div className="grid gap-4 md:grid-cols-2">
           {campaigns.map((c) => {
             const active = selected === c.id;
             return (
               <section
                 key={c.id}
-                className={`space-y-2 rounded border bg-white p-4 text-sm ${
-                  active ? "border-red-500 ring-2 ring-red-200" : "border-slate-200"
-                }`}
+                className={`kv-card flex flex-col gap-5 ${active ? "border-signal ring-2 ring-signal/30" : ""}`}
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="font-mono text-base font-semibold">{c.label}</h2>
-                  <span className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
-                    {c.findings} finding{c.findings === 1 ? "" : "s"}
-                  </span>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0 space-y-2">
+                    <p className="kv-label">
+                      {c.findings} finding{c.findings === 1 ? "" : "s"}
+                    </p>
+                    <h2 className="kv-h3 break-all font-mono">{c.label}</h2>
+                  </div>
+                  <div className="text-right">
+                    <p className="kv-label">Victim sites</p>
+                    <p className="kv-big">{c.victims.length}</p>
+                  </div>
                 </div>
-                <div>
-                  <p className="text-xs font-medium text-slate-500">Victim sites ({c.victims.length})</p>
+
+                <div className="space-y-2">
+                  <p className="kv-label">Victim hosts</p>
                   {/* Plain text on purpose: victims are hacked sites, not links to follow. */}
-                  <ul className="font-mono text-xs text-slate-800">
+                  <ul className="flex flex-wrap gap-2">
                     {c.victims.map((v) => (
-                      <li key={v} className="break-all">{v}</li>
+                      <li key={v} className="kv-chip h-auto max-w-full break-all py-1 normal-case tracking-normal">
+                        {v}
+                      </li>
                     ))}
                   </ul>
                 </div>
-                <div>
-                  <p className="text-xs font-medium text-slate-500">Spam hosts ({c.spam_hosts.length})</p>
-                  <ul className="font-mono text-xs text-red-800">
+
+                <div className="space-y-2">
+                  <p className="kv-label">Spam hosts ({c.spam_hosts.length})</p>
+                  <ul className="space-y-1 font-mono text-[12.5px] text-ink">
                     {c.spam_hosts.map((h) => (
-                      <li key={h} className="break-all">{h}</li>
+                      <li key={h} className="break-all">
+                        {h}
+                      </li>
                     ))}
                   </ul>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setSelected(active ? null : c.id)}
-                  aria-pressed={active}
-                  className="rounded border border-slate-300 px-2 py-1 text-xs text-slate-700 hover:bg-slate-50"
-                >
-                  {active ? "Clear highlight" : "Highlight on map"}
-                </button>
+
+                <div className="mt-auto pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setSelected(active ? null : c.id)}
+                    aria-pressed={active}
+                    className="kv-btn kv-btn-ghost kv-btn-sm"
+                  >
+                    {active ? "Clear highlight" : "Highlight on map"}
+                  </button>
+                </div>
               </section>
             );
           })}
@@ -96,18 +107,22 @@ export default function CampaignsPage() {
       )}
 
       {nodes.length > 0 && (
-        <div className="space-y-2">
-          <h2 className="text-lg font-semibold">Network map</h2>
-          <p className="text-xs text-slate-500">
-            Left: hacked sites. Right: spam hosts. Click a network, or one of its sites, to highlight it.
-            {kinds.length > 0 && (
-              <>
-                {" "}Lines show how the spam was found: {kinds.map(kindLabel).join("; ")}.
-              </>
-            )}
-          </p>
+        <Section
+          label="Map"
+          title="Network map"
+          aside={
+            <p className="max-w-xl text-[12.5px] text-mute">
+              Left: hacked sites. Right: spam hosts. Click a network, or one of its sites, to highlight it.
+              {kinds.length > 0 && (
+                <>
+                  {" "}Lines show how the spam was found: {kinds.map(kindLabel).join("; ")}.
+                </>
+              )}
+            </p>
+          }
+        >
           <CampaignGraph nodes={nodes} edges={edges} selected={selected} onSelect={setSelected} />
-        </div>
+        </Section>
       )}
     </div>
   );

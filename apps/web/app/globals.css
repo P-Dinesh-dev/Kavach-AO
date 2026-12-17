@@ -1,22 +1,223 @@
 @import "tailwindcss";
 
-body {
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+/* ==========================================================================
+   Kavach design system — after the VIVAKTI Studio look: warm paper, ink, one signal colour.
+   Tokens live in @theme so every Tailwind utility (bg-paper, text-signal, font-display...) uses them.
+   The stock palettes (slate, red, amber, green, blue) are re-tuned to the same family so older
+   classes still land on-brand.
+   ========================================================================== */
+
+/* ---- fonts (OFL; latin + latin-ext so the ₹ sign renders) ---- */
+@font-face { font-family: "Anybody"; font-style: normal; font-display: swap; font-weight: 100 900; font-stretch: 50% 150%;
+  src: url(./fonts/anybody-latin-standard-normal.woff2) format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Anybody"; font-style: normal; font-display: swap; font-weight: 100 900; font-stretch: 50% 150%;
+  src: url(./fonts/anybody-latin-ext-standard-normal.woff2) format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1EFF, U+20A0-20AB, U+20AD-20C0, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Geist"; font-style: normal; font-display: swap; font-weight: 100 900;
+  src: url(./fonts/geist-latin-wght-normal.woff2) format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Geist"; font-style: normal; font-display: swap; font-weight: 100 900;
+  src: url(./fonts/geist-latin-ext-wght-normal.woff2) format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1EFF, U+20A0-20AB, U+20AD-20C0, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Geist Mono"; font-style: normal; font-display: swap; font-weight: 100 900;
+  src: url(./fonts/geist-mono-latin-wght-normal.woff2) format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Geist Mono"; font-style: normal; font-display: swap; font-weight: 100 900;
+  src: url(./fonts/geist-mono-latin-ext-wght-normal.woff2) format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1EFF, U+20A0-20AB, U+20AD-20C0, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Instrument Serif"; font-style: normal; font-display: swap; font-weight: 400;
+  src: url(./fonts/instrument-serif-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: "Instrument Serif"; font-style: italic; font-display: swap; font-weight: 400;
+  src: url(./fonts/instrument-serif-latin-400-italic.woff2) format("woff2"); }
+
+@theme {
+  /* surfaces */
+  --color-paper: #edebe6;     /* page background */
+  --color-paper-2: #e4e1da;   /* rail, inset areas */
+  --color-paper-3: #dcd9d1;   /* pressed / dividers on paper */
+  --color-card: #f5f4f1;      /* light cards (paper mixed with white) */
+  --color-ink: #050506;       /* text, dark cards, primary buttons */
+  --color-ink-2: #0b0b0e;
+  --color-ink-3: #141419;     /* raised surface on ink */
+  --color-ink-4: #1d1d24;     /* hover on ink */
+  --color-mute: #6b6962;      /* secondary text on paper */
+  --color-mute-ink: #8a8992;  /* secondary text on ink */
+  --color-line: rgba(5, 5, 6, 0.12);
+  --color-line-ink: rgba(237, 235, 230, 0.12);
+
+  /* the signal: THE accent, plus status colours in the same family */
+  --color-signal: #ff4f1a;
+  --color-signal-hot: #ff7a2e;
+  --color-signal-soft: rgba(255, 79, 26, 0.12);
+  --color-gold: #ffb443;
+  --color-ok: #2f8f5b;
+  --color-cool: #8fd3ff;
+
+  /* type */
+  --font-display: "Anybody", "Arial Narrow", system-ui, sans-serif;
+  --font-sans: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --font-serif: "Instrument Serif", "Times New Roman", serif;
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* re-tuned stock palettes so older utility classes stay on-brand */
+  --color-slate-50: #f5f4f1;
+  --color-slate-100: #eceae5;
+  --color-slate-200: #dcd9d1;
+  --color-slate-300: #c9c5bc;
+  --color-slate-400: #a29e95;
+  --color-slate-500: #7d7a72;
+  --color-slate-600: #6b6962;
+  --color-slate-700: #45443f;
+  --color-slate-800: #26252a;
+  --color-slate-900: #0b0b0e;
+  --color-red-50: #fff1eb;
+  --color-red-100: #ffe1d4;
+  --color-red-200: #ffc4ab;
+  --color-red-300: #ff9b76;
+  --color-red-400: #ff7a2e;
+  --color-red-500: #ff4f1a;
+  --color-red-600: #e53d0b;
+  --color-red-700: #b92f07;
+  --color-red-800: #8f2507;
+  --color-red-900: #5c1804;
+  --color-amber-50: #fff7e8;
+  --color-amber-100: #ffeccb;
+  --color-amber-200: #ffdc9c;
+  --color-amber-300: #ffc96b;
+  --color-amber-400: #ffb443;
+  --color-amber-500: #f29a1c;
+  --color-amber-600: #c97a0c;
+  --color-amber-700: #9a5c08;
+  --color-amber-800: #6f4206;
+  --color-amber-900: #4a2c04;
+  --color-green-50: #eef6f0;
+  --color-green-100: #d9ecdf;
+  --color-green-200: #b3d9bf;
+  --color-green-300: #86c09a;
+  --color-green-500: #2f8f5b;
+  --color-green-600: #26774b;
+  --color-green-700: #1f603d;
+  --color-green-800: #194d31;
+  --color-green-900: #123822;
+  --color-emerald-100: #d9ecdf;
+  --color-emerald-300: #86c09a;
+  --color-emerald-600: #26774b;
+  --color-emerald-800: #194d31;
+  --color-blue-50: #eef0f5;
+  --color-blue-100: #e1e4ec;
+  --color-blue-300: #a9b0c2;
+  --color-blue-500: #3b4256;
+  --color-blue-600: #0b0b0e;
+  --color-blue-700: #050506;
+  --color-blue-800: #050506;
 }
+
+/* ---------- base ---------- */
+html { background: var(--color-paper); color-scheme: light; }
+body {
+  font-family: var(--font-sans);
+  background: var(--color-paper);
+  color: var(--color-ink);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+::selection { background: var(--color-signal); color: var(--color-ink); }
+:focus-visible { outline: 2px solid var(--color-signal); outline-offset: 2px; }
+
+/* ---------- shared components (use these in pages) ---------- */
+@layer components {
+  /* mono label: small, uppercase, tracked */
+  .kv-label {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    font-feature-settings: "tnum";
+    color: var(--color-mute);
+  }
+  /* display headings: Anybody, variable weight and width */
+  .kv-display { font-family: var(--font-display); font-variation-settings: "wght" 700, "wdth" 110; letter-spacing: -0.02em; line-height: 1.02; }
+  .kv-h1 { font-family: var(--font-display); font-variation-settings: "wght" 720, "wdth" 112; font-size: clamp(32px, 4vw, 52px); letter-spacing: -0.025em; line-height: 0.98; }
+  .kv-h2 { font-family: var(--font-display); font-variation-settings: "wght" 680, "wdth" 110; font-size: 22px; letter-spacing: -0.02em; line-height: 1.1; }
+  .kv-h3 { font-family: var(--font-display); font-variation-settings: "wght" 650, "wdth" 105; font-size: 16px; letter-spacing: -0.01em; line-height: 1.2; }
+  .kv-big { font-family: var(--font-display); font-variation-settings: "wght" 800, "wdth" 92; font-size: 48px; line-height: 0.9; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+  .kv-serif { font-family: var(--font-serif); font-style: italic; letter-spacing: 0; }
+
+  /* surfaces */
+  .kv-card { border-radius: 16px; background: var(--color-card); border: 1px solid var(--color-line); padding: 18px 20px; }
+  .kv-card-ink { border-radius: 16px; background: var(--color-ink); color: var(--color-paper); padding: 18px 20px; box-shadow: 0 30px 60px -30px rgba(5,5,6,.55); }
+  .kv-card-ink .kv-label { color: var(--color-mute-ink); }
+  .kv-inset { border-radius: 12px; background: var(--color-paper-2); border: 1px solid var(--color-line); }
+
+  /* buttons */
+  .kv-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    height: 40px; padding: 0 18px; border-radius: 999px;
+    background: var(--color-ink); color: var(--color-paper);
+    font-size: 13px; font-weight: 600; white-space: nowrap;
+    transition: transform .2s var(--ease-out), background .2s, box-shadow .2s;
+  }
+  .kv-btn:hover { background: var(--color-ink-4); box-shadow: inset 3px 0 0 var(--color-signal); }
+  .kv-btn:active { transform: scale(.98); }
+  .kv-btn:disabled { opacity: .45; cursor: not-allowed; }
+  .kv-btn-signal { background: var(--color-signal); color: var(--color-ink); box-shadow: 0 8px 22px -10px rgba(255,79,26,.8); }
+  .kv-btn-signal:hover { background: var(--color-signal-hot); box-shadow: 0 8px 26px -8px rgba(255,79,26,.9); }
+  .kv-btn-ghost { background: transparent; color: var(--color-ink); box-shadow: inset 0 0 0 1px var(--color-line); }
+  .kv-btn-ghost:hover { background: rgba(5,5,6,.05); box-shadow: inset 0 0 0 1px rgba(5,5,6,.25); }
+  .kv-btn-sm { height: 30px; padding: 0 12px; font-size: 12px; }
+
+  /* inputs */
+  .kv-input {
+    width: 100%; border-radius: 12px; padding: 10px 14px;
+    background: var(--color-card); border: 1px solid var(--color-line); color: var(--color-ink);
+    font-size: 14px; transition: box-shadow .2s, border-color .2s;
+  }
+  .kv-input::placeholder { color: var(--color-slate-400); }
+  .kv-input:focus { outline: none; border-color: rgba(5,5,6,.3); box-shadow: 0 0 0 4px rgba(255,79,26,.18); }
+
+  /* chips / pills */
+  .kv-chip {
+    display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; border-radius: 999px;
+    font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase;
+    background: rgba(5,5,6,.06); color: var(--color-slate-700); white-space: nowrap;
+  }
+  .kv-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--color-signal); box-shadow: 0 0 0 3px rgba(255,79,26,.2); display: inline-block; }
+
+  /* tables */
+  .kv-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+  .kv-table thead th {
+    text-align: left; font-family: var(--font-mono); font-size: 10.5px; font-weight: 500; letter-spacing: .12em;
+    text-transform: uppercase; color: var(--color-mute); padding: 10px 12px; border-bottom: 1px solid var(--color-line);
+  }
+  .kv-table tbody td { padding: 11px 12px; border-bottom: 1px solid var(--color-line); vertical-align: top; }
+  .kv-table tbody tr { transition: background .15s; }
+  .kv-table tbody tr:hover { background: rgba(5,5,6,.035); }
+  .kv-table tbody tr:last-child td { border-bottom: 0; }
+
+  /* links inside text */
+  .kv-link { color: var(--color-ink); text-decoration: underline; text-decoration-color: rgba(255,79,26,.6); text-underline-offset: 3px; text-decoration-thickness: 1.5px; }
+  .kv-link:hover { color: var(--color-signal); }
+
+  /* terminal / log block on ink */
+  .kv-term { border-radius: 12px; background: var(--color-ink); color: var(--color-paper); font-family: var(--font-mono); font-size: 11.5px; line-height: 1.55; padding: 12px 14px; }
+
+  /* entrance motion for page sections */
+  .kv-rise { animation: kv-rise .6s var(--ease-out) both; }
+}
+
+@keyframes kv-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 
 /* Pulsing ring for running agents in the graph (AgentGraph / lib/graph.ts). */
 @keyframes kv-pulse {
-  0% {
-    box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.55);
-  }
-  70% {
-    box-shadow: 0 0 0 10px rgba(59, 130, 246, 0);
-  }
-  100% {
-    box-shadow: 0 0 0 0 rgba(59, 130, 246, 0);
-  }
+  0% { box-shadow: 0 0 0 0 rgba(255, 79, 26, 0.55); }
+  70% { box-shadow: 0 0 0 10px rgba(255, 79, 26, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(255, 79, 26, 0); }
 }
+.kv-pulse { animation: kv-pulse 1.6s ease-out infinite; }
 
-.kv-pulse {
-  animation: kv-pulse 1.6s ease-out infinite;
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
 }

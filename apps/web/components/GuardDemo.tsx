@@ -4,6 +4,9 @@ import { useState } from "react";
 import { errorMessage } from "@/lib/api";
 import { GUARD_MAX_CHARS, countsText, redactText, type GuardResult } from "@/lib/guard";
 
+// Masked placeholders look like [EMAIL_1] or [AADHAAR_1]. Split on them so each one can be highlighted.
+const MASK_PATTERN = /(\[[A-Z_]+_\d+\])/;
+
 export default function GuardDemo() {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -27,9 +30,9 @@ export default function GuardDemo() {
   }
 
   return (
-    <div className="space-y-3">
-      <div className="space-y-1">
-        <label htmlFor="guard-input" className="block text-sm font-medium text-slate-700">
+    <div className="kv-card-ink space-y-4">
+      <div className="space-y-2">
+        <label htmlFor="guard-input" className="kv-label block">
           Paste text to check
         </label>
         <textarea
@@ -42,7 +45,7 @@ export default function GuardDemo() {
             setResult(null);
           }}
           placeholder="For example, a phone number or an email address"
-          className="w-full rounded border border-slate-300 p-2 font-mono text-xs text-slate-800"
+          className="kv-input bg-ink-3 font-mono text-xs text-paper border-line-ink"
         />
       </div>
 
@@ -51,21 +54,29 @@ export default function GuardDemo() {
           type="button"
           onClick={onMask}
           disabled={busy || input.trim() === ""}
-          className="rounded border border-slate-300 px-3 py-1 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          className="kv-btn kv-btn-signal"
         >
           {busy ? "Masking..." : "Mask personal details"}
         </button>
-        {error && <span className="text-xs text-amber-800">Could not mask the text right now: {error}</span>}
+        {error && <span className="text-xs text-signal">Could not mask the text right now: {error}</span>}
       </div>
 
       {result && (
         <div className="space-y-2">
-          <p className="text-xs text-slate-600">
+          <p className="kv-label">
             {result.total === 0 ? "No personal details found." : `Masked ${result.total}: ${countsText(result.counts)}.`}
           </p>
-          <pre className="whitespace-pre-wrap break-words rounded border border-slate-200 bg-slate-50 p-2 font-mono text-xs text-slate-800">
-            {result.text}
-          </pre>
+          <div className="kv-term whitespace-pre-wrap break-words">
+            {result.text.split(MASK_PATTERN).map((part, i) =>
+              MASK_PATTERN.test(part) ? (
+                <mark key={i} className="bg-transparent font-semibold text-signal">
+                  {part}
+                </mark>
+              ) : (
+                <span key={i}>{part}</span>
+              ),
+            )}
+          </div>
         </div>
       )}
     </div>

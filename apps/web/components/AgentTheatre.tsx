@@ -21,10 +21,10 @@ export default function AgentTheatre({ scanId, events }: { scanId: string; event
   const verdict = verdictOf(events);
 
   return (
-    <div className="space-y-6">
-      <details open className="rounded border border-slate-200 bg-white p-3">
-        <summary className="cursor-pointer text-sm font-semibold">Agent graph</summary>
-        <div className="mt-3">
+    <div className="space-y-8">
+      <details open className="kv-card">
+        <summary className="kv-h3 cursor-pointer">Agent graph</summary>
+        <div className="mt-4">
           <AgentGraph events={events} />
         </div>
       </details>
@@ -37,24 +37,24 @@ export default function AgentTheatre({ scanId, events }: { scanId: string; event
 
       {verdict && <VerdictBox scanId={scanId} verdict={verdict} />}
 
-      <section className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <LiveFeed events={events} />
         <EvidenceTray items={shots} />
       </section>
 
-      <section className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <FindingsList findings={findings} />
         <ReportPanel text={report} />
       </section>
 
-      <p className="text-xs text-slate-400">
-        Agents shown in
+      <p className="kv-label flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span>Agents shown in</span>
         {names.map((n) => (
-          <span key={n} className={`mx-1 font-semibold ${agentColour(n)}`}>
+          <span key={n} className={`font-semibold ${agentColour(n)}`}>
             {n}
           </span>
         ))}
-        | {events.length} events
+        <span>| {events.length} events</span>
       </p>
     </div>
   );

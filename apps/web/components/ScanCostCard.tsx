@@ -35,55 +35,66 @@ export default function ScanCostCard({ scanId }: { scanId: string }) {
   const current = loaded && loaded.id === scanId ? loaded : null;
 
   // Errors are shown quietly: the cost card is extra detail, never a blocker for the verdict.
-  if (!current) return <p className="text-xs text-slate-500">Working out AI costs...</p>;
-  if (current.error || !current.cost) return <p className="text-xs text-slate-500">AI cost details are unavailable right now.</p>;
+  if (!current) return <p className="text-sm text-mute">Working out AI costs...</p>;
+  if (current.error || !current.cost) return <p className="text-sm text-mute">AI cost details are unavailable right now.</p>;
 
   const c = current.cost;
   const tokens = c.tokens_in + c.tokens_out;
 
   return (
-    <div className="space-y-2 rounded border border-slate-200 bg-white p-4 text-sm">
-      <h2 className="text-base font-semibold">AI cost for this scan</h2>
+    <div className="kv-card space-y-4 text-sm">
+      <h2 className="kv-label">AI cost for this scan</h2>
 
       {c.calls === 0 ? (
-        <p className="text-slate-600">No AI calls recorded for this scan (older scans were not costed).</p>
+        <p className="text-mute">No AI calls recorded for this scan (older scans were not costed).</p>
       ) : (
         <>
-          <p>
-            This scan: {plural(c.calls, "AI call")}, {formatTokens(tokens)} tokens, ≈ {formatInr(c.cost_inr)} (list price)
-          </p>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="kv-inset flex flex-col justify-between gap-3 p-4">
+              <p className="kv-label">AI calls</p>
+              <p className="kv-big text-[34px]">{c.calls}</p>
+            </div>
+            <div className="kv-inset flex flex-col justify-between gap-3 p-4">
+              <p className="kv-label">Tokens</p>
+              <p className="kv-big text-[34px]">{formatTokens(tokens)}</p>
+            </div>
+            <div className="kv-inset flex flex-col justify-between gap-3 p-4">
+              <p className="kv-label">≈ Cost (list price)</p>
+              <p className="kv-big text-[34px]">{formatInr(c.cost_inr)}</p>
+            </div>
+          </div>
           {c.pii_redactions > 0 && (
-            <p className="text-xs text-slate-600">
+            <p className="text-xs text-mute">
               Masked {plural(c.pii_redactions, "personal detail")} before the text was sent to a model.
             </p>
           )}
           {c.unpriced_calls > 0 && (
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-mute">
               {plural(c.unpriced_calls, "call")} had no known list price and are not in the total.
             </p>
           )}
           {c.by_model.length > 0 && (
-            <details className="text-xs text-slate-700">
-              <summary className="cursor-pointer text-slate-600">Per model</summary>
-              <div className="mt-2 overflow-x-auto">
-                <table className="w-full text-left">
-                  <thead className="text-slate-500">
+            <details className="text-xs">
+              <summary className="kv-label cursor-pointer">Per model</summary>
+              <div className="mt-3 overflow-x-auto">
+                <table className="kv-table">
+                  <thead>
                     <tr>
-                      <th className="py-1 pr-3 font-medium">Model</th>
-                      <th className="py-1 pr-3 font-medium">Provider</th>
-                      <th className="py-1 pr-3 font-medium">Calls</th>
-                      <th className="py-1 pr-3 font-medium">Tokens</th>
-                      <th className="py-1 font-medium">Cost (list)</th>
+                      <th>Model</th>
+                      <th>Provider</th>
+                      <th>Calls</th>
+                      <th>Tokens</th>
+                      <th>Cost (list)</th>
                     </tr>
                   </thead>
                   <tbody>
                     {c.by_model.map((m) => (
-                      <tr key={`${m.provider}-${m.model}`} className="border-t border-slate-100">
-                        <td className="py-1 pr-3 font-mono">{m.model}</td>
-                        <td className="py-1 pr-3">{m.provider}</td>
-                        <td className="py-1 pr-3">{m.calls}</td>
-                        <td className="py-1 pr-3">{formatTokens(m.tokens_in + m.tokens_out)}</td>
-                        <td className="py-1">{formatUsd(m.cost_usd)}</td>
+                      <tr key={`${m.provider}-${m.model}`}>
+                        <td className="font-mono">{m.model}</td>
+                        <td>{m.provider}</td>
+                        <td>{m.calls}</td>
+                        <td>{formatTokens(m.tokens_in + m.tokens_out)}</td>
+                        <td>{formatUsd(m.cost_usd)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -94,7 +105,7 @@ export default function ScanCostCard({ scanId }: { scanId: string }) {
         </>
       )}
 
-      <p className="text-xs text-slate-500">{COST_NOTE}</p>
+      <p className="text-xs text-mute">{COST_NOTE}</p>
     </div>
   );
 }

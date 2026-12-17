@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import CheckVerdictCard from "@/components/CheckVerdictCard";
+import { Notice, PageHead } from "@/components/ui";
 import { checkLink, errorMessage } from "@/lib/api";
 import type { CheckResult } from "@/lib/types";
 
@@ -31,16 +32,17 @@ export default function CheckPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <section className="space-y-3">
-        <h1 className="text-2xl font-semibold">Check a link</h1>
-        <p className="text-sm text-slate-600">
-          Got a link that claims to be an official government website? Paste it here before you enter
-          any details. We check the address and the page, and explain what we find in plain language.
-        </p>
-        <form onSubmit={onSubmit} className="flex flex-col gap-3 rounded border border-slate-200 bg-white p-4 md:flex-row">
-          <label className="flex-1 text-sm">
-            <span className="mb-1 block font-medium">Link to check</span>
+    <div className="space-y-8">
+      <PageHead
+        eyebrow="Check a link"
+        title="Is this link safe?"
+        lede="Got a link that claims to be an official government website? Paste it here before you enter any details. We check the address and the page, and explain what we find in plain language."
+      />
+
+      <section className="space-y-4">
+        <form onSubmit={onSubmit} className="kv-card flex flex-col gap-3 p-4 md:flex-row md:items-end md:p-5">
+          <label className="flex-1 space-y-2">
+            <span className="kv-label block">Link to check</span>
             <input
               type="text"
               value={url}
@@ -48,22 +50,14 @@ export default function CheckPage() {
               placeholder="https://example.gov.in"
               autoComplete="off"
               spellCheck={false}
-              className="w-full rounded border border-slate-300 p-2 font-mono text-sm"
+              className="kv-input py-3.5 font-mono text-[15px]"
             />
           </label>
-          <button
-            type="submit"
-            disabled={busy}
-            className="self-end rounded bg-slate-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-          >
+          <button type="submit" disabled={busy} className="kv-btn kv-btn-signal h-12 px-7 text-[14px]">
             {busy ? "Checking..." : "Check link"}
           </button>
         </form>
-        {error && (
-          <p className="rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-            Could not check this link: {error}
-          </p>
-        )}
+        {error && <Notice>Could not check this link: {error}</Notice>}
       </section>
 
       {result && <CheckVerdictCard result={result} />}

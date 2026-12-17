@@ -10,13 +10,15 @@ import { graphFor, GRAPH_HEIGHT, GRAPH_WIDTH, type NodeStatus } from "@/lib/grap
 import type { Event } from "@/lib/types";
 
 // Inline styles, not Tailwind classes: React Flow's own stylesheet is unlayered and would win
-// over Tailwind v4's layered utilities.
+// over Tailwind v4's layered utilities. Literal colours are the design tokens (see globals.css):
+// ink #050506, card #f5f4f1, signal #ff4f1a, ok #2f8f5b, mute #6b6962, line rgba(5,5,6,.12).
+const CARD = "#f5f4f1";
 const NODE_STYLE: Record<NodeStatus, CSSProperties> = {
-  idle: { borderColor: "#cbd5e1", background: "#ffffff", color: "#475569" },
-  running: { borderColor: "#3b82f6", background: "#eff6ff", color: "#1e3a8a" },
-  done: { borderColor: "#16a34a", background: "#f0fdf4", color: "#14532d" },
-  failed: { borderColor: "#dc2626", background: "#fef2f2", color: "#7f1d1d" },
-  skipped: { borderColor: "#cbd5e1", background: "#f1f5f9", color: "#94a3b8" },
+  idle: { borderColor: "rgba(5,5,6,0.12)", background: CARD, color: "#050506" },
+  running: { borderColor: "#ff4f1a", background: CARD, color: "#050506", boxShadow: "0 0 0 1px #ff4f1a" },
+  done: { borderColor: "#2f8f5b", background: CARD, color: "#050506" },
+  failed: { borderColor: "#ff4f1a", background: "rgba(255,79,26,0.12)", color: "#050506" },
+  skipped: { borderColor: "rgba(5,5,6,0.12)", background: "#edebe6", color: "#6b6962", borderStyle: "dashed" },
 };
 
 export default function AgentGraph({ events }: { events: Event[] }) {
@@ -28,20 +30,23 @@ export default function AgentGraph({ events }: { events: Event[] }) {
     className: n.status === "running" ? "kv-pulse" : undefined,
     style: {
       width: 150,
-      borderWidth: 2,
+      borderWidth: 1.5,
       borderStyle: "solid",
-      borderRadius: 8,
-      padding: "8px 12px",
+      borderRadius: 14,
+      padding: "10px 12px",
       textAlign: "center",
       fontSize: 14,
       fontWeight: 600,
+      fontFamily: "var(--font-sans)",
       ...NODE_STYLE[n.status],
     },
     data: {
       label: (
         <div>
           <div>{n.label}</div>
-          <div className="text-xs font-normal opacity-75">{n.detail ?? "idle"}</div>
+          <div className="font-mono text-[10.5px] font-normal uppercase tracking-[0.08em] text-[#6b6962]">
+            {n.detail ?? "idle"}
+          </div>
         </div>
       ),
     },
@@ -53,13 +58,13 @@ export default function AgentGraph({ events }: { events: Event[] }) {
     target: e.target,
     animated: e.animated,
     type: "smoothstep",
-    style: { stroke: e.animated ? "#2563eb" : "#94a3b8", strokeWidth: 2 },
+    style: { stroke: e.animated ? "#ff4f1a" : "#6b6962", strokeWidth: 1.75 },
   }));
 
   return (
     <div
       style={{ height: GRAPH_HEIGHT, maxWidth: GRAPH_WIDTH }}
-      className="mx-auto w-full overflow-hidden rounded border border-slate-200 bg-white"
+      className="mx-auto w-full overflow-hidden rounded-2xl border border-line bg-paper-2"
     >
       <ReactFlow
         nodes={rfNodes}
@@ -73,7 +78,7 @@ export default function AgentGraph({ events }: { events: Event[] }) {
         panOnScroll={false}
         proOptions={{ hideAttribution: true }}
       >
-        <Background gap={24} size={1} />
+        <Background gap={24} size={1} color="rgba(5,5,6,0.18)" />
       </ReactFlow>
     </div>
   );
