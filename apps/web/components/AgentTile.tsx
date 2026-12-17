@@ -124,6 +124,20 @@ export default function AgentTile({ tile, stats }: { tile: AgentTileState; stats
   const logRef = useRef<HTMLOListElement>(null);
   const showLive = tile.desktopUrl && !(done && tile.screenshotPath);
   const lastStep = tile.steps.at(-1);
+  // One visitor view at a time. While the agent runs, the screen follows its newest screenshot; once it
+  // has finished, it replays its views in turn (Googlebot -> desktop -> phone) so the switch stays visible.
+  const views = stats.shots;
+  const cycling = !running && views.length >= 2;
+  const [viewIdx, setViewIdx] = useState(0);
+  useEffect(() => {
+    if (!cycling) return;
+    const id = setInterval(() => setViewIdx((i) => (i + 1) % views.length), 2800);
+    return () => clearInterval(id);
+  }, [cycling, views.length]);
+  const current = cycling
+    ? views[viewIdx % views.length]
+    : views.find((v) => v.path === tile.screenshotPath) ?? views.at(-1);
+  const shownProfile = current?.profile ?? stats.profile;
   const peak = Math.max(1, ...stats.activity);
 
   // Keep the newest log line in view while the agent works.
@@ -173,9 +187,12 @@ export default function AgentTile({ tile, stats }: { tile: AgentTileState; stats
               {stats.url ?? (showLive || tile.screenshotPath ? "browser ready" : `${tile.name}://work-log`)}
             </span>
           </div>
-          {stats.profile && (
-            <span className="kv-chip flex-none !text-paper ![box-shadow:inset_0_0_0_1px_rgba(237,235,230,.18)]">
-              {PROFILE[stats.profile] ?? stats.profile}
+          {shownProfile && (
+            <span
+              key={shownProfile}
+              className="kv-chip kv-chip-signal flex-none animate-[kv-fade_.4s_ease-out]"
+            >
+              {PROFILE[shownProfile] ?? shownProfile}
             </span>
           )}
         </div>
@@ -190,19 +207,34 @@ export default function AgentTile({ tile, stats }: { tile: AgentTileState; stats
               className="h-full w-full"
               sandbox="allow-scripts allow-same-origin"
             />
-          ) : stats.shots.length >= 2 ? (
-            // Several visitor views (Googlebot / desktop / phone): side by side, cropped to the top so
-            // a tall phone shot stays readable and a blank 404 next to a casino page shows the cloaking.
-            <div className="grid h-full gap-1.5 p-1.5" style={{ gridTemplateColumns: `repeat(${Math.min(3, stats.shots.length)}, minmax(0, 1fr))` }}>
-              {stats.shots.slice(0, 3).map((sh) => (
-                <figure key={sh.profile} className="relative m-0 overflow-hidden rounded-lg bg-paper">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={evidenceUrl(sh.path)} alt={`${tile.name}: ${PROFILE[sh.profile] ?? sh.profile}`} className="h-full w-full object-cover object-top" />
-                  <figcaption className="absolute inset-x-1 bottom-1 truncate rounded-full bg-ink/80 px-2 py-0.5 text-center font-mono text-[9px] uppercase tracking-[0.1em] text-paper">
-                    {PROFILE[sh.profile] ?? sh.profile}
-                  </figcaption>
-                </figure>
+          ) : views.length >= 2 && current ? (
+            // One view at a time, cross-fading when Chameleon switches visitor (live) or in a replay loop.
+            <div className="relative h-full w-full bg-paper">
+              {views.map((v) => (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  key={v.profile}
+                  src={evidenceUrl(v.path)}
+                  alt={`${tile.name}: ${PROFILE[v.profile] ?? v.profile}`}
+                  className={`absolute inset-0 h-full w-full object-top transition-opacity duration-700 ${
+                    v.profile === "mobile_google" ? "object-contain bg-ink" : "object-cover"
+                  } ${v.profile === current.profile ? "opacity-100" : "opacity-0"}`}
+                />
               ))}
+              <div className="absolute left-3 top-3 flex items-center gap-1.5 rounded-full bg-ink/80 px-2.5 py-1 backdrop-blur">
+                {views.map((v) => (
+                  <i
+                    key={v.profile}
+                    title={PROFILE[v.profile] ?? v.profile}
+                    className={`h-1.5 rounded-full transition-all duration-500 ${
+                      v.profile === current.profile ? "w-5 bg-signal" : "w-1.5 bg-paper/40"
+                    }`}
+                  />
+                ))}
+                <span className="ml-1 font-mono text-[9.5px] uppercase tracking-[0.1em] text-paper">
+                  {PROFILE[current.profile] ?? current.profile}
+                </span>
+              </div>
             </div>
           ) : tile.screenshotPath ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -237,7 +269,7 @@ export default function AgentTile({ tile, stats }: { tile: AgentTileState; stats
               ★ {stats.findings} finding{stats.findings === 1 ? "" : "s"} · sev {stats.topSeverity}
             </span>
           )}
-          {lastStep && (showLive || tile.screenshotPath) && stats.shots.length < 2 && (
+          {lastStep && (showLive || tile.screenshotPath) && (
             <p className="absolute inset-x-3 bottom-3 flex items-center gap-2 truncate rounded-full bg-ink/75 px-3 py-1.5 text-[12px] text-paper backdrop-blur">
               {running ? <Pulse /> : <span className="text-ok">✓</span>}
               <span className="truncate">{lastStep.message}</span>

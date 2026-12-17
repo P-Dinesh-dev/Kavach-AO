@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { API } from "@/lib/api";
 import { logout, useAuthSnapshot } from "@/lib/auth";
 import AgentCrew from "./AgentCrew";
@@ -41,9 +41,9 @@ const LINKS: Item[] = [
   { href: "/health", label: "India health", protected: false, icon: I.health },
 ];
 
-function Icon({ children }: { children: ReactNode }) {
+function Icon({ children, size = 19 }: { children: ReactNode; size?: number }) {
   return (
-    <svg viewBox="0 0 24 24" className="h-[19px] w-[19px]" fill="none" stroke="currentColor" strokeWidth={1.5}
+    <svg viewBox="0 0 24 24" width={size} height={size} className="flex-none" fill="none" stroke="currentColor" strokeWidth={1.5}
       strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {children}
     </svg>
@@ -181,14 +181,17 @@ export function Wordmark({ className = "" }: { className?: string }) {
   );
 }
 
-/** Left icon rail (md and up), as in the reference: 64px, items on a 48px grid, one signal pill
- *  that slides to the active item, icons that slide in on load, log out pinned to the bottom. */
+/** Left icon rail (md and up), at the reference's proportions: 88px wide under the top bar, 56px
+ *  rounded-square items spread down the full height, one signal tile that slides to the active
+ *  page (white icon, soft glow), icons that slide in on load, log out pinned to the bottom. */
 export function Rail() {
   const pathname = usePathname();
   const router = useRouter();
   const { snap, links } = useVisibleLinks();
   if (pathname === "/login") return null;
   const active = links.findIndex((l) => isActive(pathname, l.href));
+  // Item spacing: 66px like the reference, tighter on short screens so the log out button still fits.
+  const step = `min(66px, calc((100vh - 56px - 110px) / ${Math.max(1, links.length)}))`;
 
   function onLogout() {
     logout();
@@ -196,13 +199,16 @@ export function Rail() {
   }
 
   return (
-    <aside className="sticky top-0 hidden h-screen w-16 flex-none border-r border-line bg-paper-2 md:block">
+    <aside
+      className="sticky top-14 hidden h-[calc(100vh-56px)] w-[88px] flex-none border-r border-line bg-paper-3/70 md:block"
+      style={{ "--step": step } as CSSProperties}
+    >
       <nav className="relative h-full" aria-label="Kavach">
         {active >= 0 && (
           <span
             aria-hidden="true"
-            className="kv-rail-pill absolute left-3 top-[18px] h-10 w-10 rounded-xl bg-signal shadow-[0_6px_18px_-6px_rgba(255,79,26,0.7)]"
-            style={{ transform: `translateY(${active * 48}px)` }}
+            className="kv-rail-pill absolute left-4 top-[25px] h-14 w-14 rounded-2xl bg-signal shadow-[0_10px_28px_-8px_rgba(255,79,26,0.75)]"
+            style={{ transform: `translateY(calc(var(--step) * ${active}))` }}
           />
         )}
         {links.map((l, i) => {
@@ -214,12 +220,12 @@ export function Rail() {
               aria-label={l.label}
               aria-current={on ? "page" : undefined}
               data-tip={l.label}
-              style={{ top: 18 + i * 48, animationDelay: `${100 + i * 25}ms` }}
-              className={`kv-ri group absolute left-3 z-[1] grid h-10 w-10 place-items-center rounded-xl transition-colors duration-200 ${
-                on ? "text-paper" : "text-ink/60 hover:bg-ink/[0.06] hover:text-ink"
+              style={{ top: `calc(25px + var(--step) * ${i})`, animationDelay: `${100 + i * 25}ms` }}
+              className={`kv-ri absolute left-4 z-[1] grid h-14 w-14 place-items-center rounded-2xl transition-colors duration-200 ${
+                on ? "text-paper" : "text-ink/65 hover:bg-ink/[0.06] hover:text-ink"
               }`}
             >
-              <Icon>{l.icon}</Icon>
+              <Icon size={26}>{l.icon}</Icon>
             </Link>
           );
         })}
@@ -229,9 +235,9 @@ export function Rail() {
             onClick={onLogout}
             aria-label="Log out"
             data-tip="Log out"
-            className="kv-ri absolute bottom-[18px] left-3 z-[1] grid h-10 w-10 place-items-center rounded-xl text-ink/60 transition-colors hover:bg-ink/[0.06] hover:text-signal"
+            className="kv-ri absolute bottom-[25px] left-4 z-[1] grid h-14 w-14 place-items-center rounded-2xl text-ink/65 transition-colors hover:bg-ink/[0.06] hover:text-signal"
           >
-            <Icon>{I.out}</Icon>
+            <Icon size={26}>{I.out}</Icon>
           </button>
         )}
       </nav>
@@ -255,10 +261,16 @@ export default function Nav() {
 
   return (
     <header className="sticky top-0 z-20 border-b border-line bg-paper/90 backdrop-blur-md">
-      <div className="kv-drop relative flex h-14 items-center gap-3 px-4 md:px-5">
+      <div className="kv-drop relative flex h-14 items-center gap-3 px-4 md:pl-0 md:pr-5">
         <Link href="/" className="flex min-w-0 items-center gap-2.5">
-          <Wordmark />
-          <span className="kv-label hidden border-l border-line pl-2.5 !text-[9.5px] md:inline">Dashboard</span>
+          <span className="md:hidden">
+            <Wordmark />
+          </span>
+          {/* over the rail, as in the reference: the wordmark centred in an 88px cell */}
+          <span className="hidden w-[88px] flex-none justify-center font-display text-[15px] uppercase tracking-[0.03em] [font-variation-settings:'wght'_820,'wdth'_92] md:flex">
+            Kavach
+          </span>
+          <span className="kv-label hidden !text-[9.5px] md:inline">Dashboard</span>
           {parts.map((p) => (
             <span key={p} className="kv-label hidden items-center gap-2.5 !text-[9.5px] !text-ink md:flex">
               <span className="text-ink/30">/</span>

@@ -38,16 +38,15 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   return (
     <html lang="en" className="h-full">
       <body className="min-h-full bg-paper text-ink">
-        <div className="flex min-h-screen">
+        {/* reference layout: the top bar spans the full width (wordmark over the rail), rail + screen below */}
+        <Nav />
+        <div className="flex min-h-[calc(100vh-56px)]">
           <Rail />
-          <div className="flex min-w-0 flex-1 flex-col">
-            <Nav />
-            <main className="mx-auto w-full max-w-[1440px] flex-1 space-y-6 px-4 py-5 md:px-6 md:py-6">
-              <AuthGate>
-                <Stage>{children}</Stage>
-              </AuthGate>
-            </main>
-          </div>
+          <main className="mx-auto w-full min-w-0 max-w-[1440px] flex-1 space-y-6 px-4 py-5 md:px-6 md:py-6">
+            <AuthGate>
+              <Stage>{children}</Stage>
+            </AuthGate>
+          </main>
         </div>
       </body>
     </html>
