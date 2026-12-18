@@ -49,6 +49,11 @@ trap 'rm -rf "$WORK"' EXIT
 TAR="$WORK/kavach-src.tar"
 ARCHIVE="$WORK/kavach-src.tar.gz"
 
+# SSH first: a firewall that no longer allows this PC's IP used to show up as "the .env is missing".
+echo "Checking SSH to $TARGET"
+ssh -o ConnectTimeout=15 "$TARGET" true \
+  || die "cannot reach $TARGET over SSH. If this PC's public IP changed, update the Azure NSG rule allow-ssh-admin (kavach-vmNSG) first."
+
 # The VM must already hold its .env before any code lands there.
 echo "Checking $TARGET for $REMOTE_DIR/.env"
 ssh "$TARGET" "mkdir -p '$REMOTE_DIR' && test -f '$REMOTE_DIR/.env'" \
