@@ -6,7 +6,7 @@ import re
 
 import httpx
 
-from agents.core import LLM
+from agents.core import LLM, Emitter
 
 from .prompts import TELUGU_SYSTEM
 
@@ -77,7 +77,7 @@ async def sarvam_translate(text: str, api_key: str, *, timeout_s: float) -> str:
     return result
 
 
-async def llm_translate(llm: LLM, text: str) -> str:
+async def llm_translate(llm: LLM, text: str, *, emit: Emitter | None = None) -> str:
     """English to Telugu through the strong model. Raises TeluguError or LLMError."""
     parts: list[str] = []
     for chunk in split_text(text, LLM_CHUNK):
@@ -86,6 +86,7 @@ async def llm_translate(llm: LLM, text: str) -> str:
             tier="strong",
             purpose="translator-telugu",
             max_tokens=4000,
+            emit=emit,
         )
         parts.append(out.strip())
     result = "\n\n".join(p for p in parts if p)

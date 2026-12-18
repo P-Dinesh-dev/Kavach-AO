@@ -15,6 +15,8 @@ Rules:
 - Plain English and short sentences. If you must use a technical term, explain it in a few words (for example: "redirect: visitors are silently sent to another site").
 - Use exactly these four headings, each on its own line, in this order: {" / ".join(HEADINGS)}
 - Under "What we found": one bullet per finding, using only the facts given. Do not add facts.
+- Never write our internal labels: no agent names (Chameleon, Librarian, Locksmith, Victim Simulator, Hunter, Translator) and no finding codes in brackets (such as [indexed_spam] or retry_later). Describe what was checked instead, for example "a check of how the page looks to Google and to visitors".
+- Put the problems first. A check that found nothing on one page goes after them, worded so it does not read as "the site is fine" (for example: "the home page looked normal to visitors, but ..."). A check that could not finish should be described as "could not be completed; it will be retried".
 - Under "Why it matters": say that citizens can be sent to gambling or scam sites and that Google may flag or remove the site.
 - Under "What to do now": a numbered list (1., 2., 3.). Keep the candidate steps that fit the findings, in the order given, and rewrite them in plain words.
 - Under "How to report": CERT-In at incident@cert-in.org.in, with the website address, the date checked and the screenshots.

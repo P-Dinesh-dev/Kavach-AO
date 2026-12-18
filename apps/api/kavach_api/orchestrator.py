@@ -350,13 +350,20 @@ async def _clear_on_recheck(run: _Run, domain: str, emit: Emitter) -> None:
     await emit.step(f"{domain} now looks clean; the watchlist no longer marks it as compromised")
 
 
-def _new_confirmed(findings: list[Finding], confirmed: set[str]) -> list[str]:
-    """Confirmed hosts the Hunter marked as new sites, in the order it reported them."""
-    out: list[str] = []
+def _new_confirmed(findings: list[Finding], confirmed: set[str]) -> list[tuple[str, str]]:
+    """(host, page) for confirmed hosts the Hunter marked as new sites, in the order it reported them.
+
+    The page is the URL Chameleon confirmed (its most severe finding), so the follow-up full scan
+    checks the hacked page itself, not just the homepage, which is often clean on a cloaked site."""
+    out: list[tuple[str, str]] = []
+    seen: set[str] = set()
     for f in findings:
         host = _host(f.url) if f.url else ""
-        if f.kind == "suspect_url" and (f.data or {}).get("new_site") and host in confirmed and host not in out:
-            out.append(host)
+        if f.kind == "suspect_url" and (f.data or {}).get("new_site") and host in confirmed and host not in seen:
+            hits = [c for c in findings if c.kind in CONFIRMED_KINDS and c.url and _host(c.url) == host]
+            best = max(hits, key=lambda c: c.severity) if hits else None
+            out.append((host, best.url if best and best.url else host))
+            seen.add(host)
     return out
 
 
@@ -495,11 +502,13 @@ async def _summarise_discovery(run: _Run, emit: Emitter, findings: list[Finding]
             findings=hits,
         )
         await _mark_red(run, host, verdict, emit)
-    new_hosts = _new_confirmed(findings, confirmed)[:MAX_AUTO_SCANS]
-    if new_hosts and run.follow_up is not None:
-        await emit.step(f"Queuing a full scan of {len(new_hosts)} new site(s): {', '.join(new_hosts)}")
+    new_sites = _new_confirmed(findings, confirmed)[:MAX_AUTO_SCANS]
+    if new_sites and run.follow_up is not None:
+        hosts = [h for h, _ in new_sites]
+        await emit.step(f"Queuing a full scan of {len(hosts)} new site(s): {', '.join(hosts)}")
         try:
-            await run.follow_up(new_hosts)
+            # Each full scan starts from the page Chameleon confirmed on that site.
+            await run.follow_up([page for _, page in new_sites])
         except Exception:  # noqa: BLE001 - a follow-up failure must not fail the finished run
             log.exception("could not queue follow-up scans for %s %s", prefix.lower(), run.scan_id)
 

@@ -137,7 +137,9 @@ async def test_hunt_confirms_new_sites_first_and_queues_full_scans_for_them(stor
 
     confirmed = [target for _, _, target in fakes.window("chameleon")]
     assert confirmed[0] == "https://d.gov.in/"  # new site first, despite the lowest severity
-    assert queued == [["d.gov.in"]]  # spam.com is new but not official, so never confirmed or scanned
+    # The full scan starts from the page Chameleon confirmed; spam.com is new but not official, so
+    # it is never confirmed or scanned.
+    assert queued == [["https://d.gov.in/"]]
 
 
 async def test_hunt_without_new_sites_queues_nothing(store, ctx, fakes) -> None:

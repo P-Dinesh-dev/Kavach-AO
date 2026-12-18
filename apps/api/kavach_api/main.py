@@ -204,17 +204,23 @@ async def _background(app: FastAPI, scan_id: str, job: Coroutine[Any, Any, Any])
         app.state.recorder.close(scan_id)
 
 
-async def _queue_full_scans(app: FastAPI, hosts: list[str]) -> None:
+async def _queue_full_scans(app: FastAPI, targets: list[str]) -> None:
     """Full scans (Librarian, Locksmith, report) of the new sites a hunt confirmed, one after another
-    so they do not crowd the three desktops. Each shows up in the scan list as it starts."""
+    so they do not crowd the three desktops. Each target is the page Chameleon confirmed on that site,
+    so the scan re-checks the hacked page; Librarian and Locksmith still cover the whole domain."""
 
     async def run_all() -> None:
         st = app.state
-        for host in hosts:
-            scan_id = await create_scan_row(st.store, target=host, domain=host, kind="scan")
+        for target in targets:
+            try:
+                _, host = normalize_target(target)
+            except ValueError:
+                log.warning("skipping follow-up scan of %r: not a valid target", target)
+                continue
+            scan_id = await create_scan_row(st.store, target=target, domain=host, kind="scan")
             st.broadcaster.open(scan_id)
             await _background(app, scan_id, run_scan(
-                host, store=st.store, sinks=st.sinks, ctx=st.ctx, scan_id=scan_id, registry=st.registry,
+                target, store=st.store, sinks=st.sinks, ctx=st.ctx, scan_id=scan_id, registry=st.registry,
             ))
 
     _spawn(app, run_all())

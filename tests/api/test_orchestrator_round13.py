@@ -236,8 +236,9 @@ async def test_sweep_runs_end_to_end_with_summary_watchlist_and_follow_up(store,
     assert (await store.get_watch("d.gov.in"))["still_compromised"] is True
     assert (await store.get_watch("a.gov.in"))["still_compromised"] is True
     assert await store.get_watch("spam.com") is None
-    # New confirmed hosts get a full scan queued; the new-but-not-official host is never confirmed.
-    assert queued == [["d.gov.in"]]
+    # New confirmed hosts get a full scan queued, starting from the page Chameleon confirmed;
+    # the new-but-not-official host is never confirmed.
+    assert queued == [["https://d.gov.in/page"]]
     # The new site was confirmed first, despite its lower severity.
     assert [t for _, _, t in fakes.window("chameleon")] == ["https://d.gov.in/page", "https://a.gov.in/x"]
 

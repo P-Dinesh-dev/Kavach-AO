@@ -97,7 +97,7 @@ class TranslatorAgent(BaseAgent):
         system, user = english_prompt(site, verdict, findings)
         chunks: list[str] = []
         try:
-            async for piece in self.llm.stream(system, user, tier="strong", purpose="translator-report"):
+            async for piece in self.llm.stream(system, user, tier="strong", purpose="translator-report", emit=emit):
                 chunks.append(piece)
                 await emit.emit("report_chunk", text=piece)
             if not "".join(chunks).strip():
@@ -123,7 +123,7 @@ class TranslatorAgent(BaseAgent):
                 await self.step(emit, f"Sarvam translation failed ({type(e).__name__}); trying the model")
         await self.step(emit, "Translating the report to Telugu with the model")
         try:
-            return await llm_translate(self.llm, en_text)
+            return await llm_translate(self.llm, en_text, emit=emit)
         except Exception as e:  # noqa: BLE001 - the English report still stands
             await self.step(emit, f"Telugu translation unavailable ({type(e).__name__}); the report is in English only")
             return ""

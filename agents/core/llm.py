@@ -328,6 +328,16 @@ class LLM:
                         yield tail
                 self._trace_end(gen, output="".join(parts))
                 _log_usage(model, "stream", ok=True, pii_redactions=pii_total)  # usage ledger (approved edit)
+                if emit:
+                    # Streams report no token usage, so the counts are left empty rather than guessed.
+                    await emit.emit(
+                        "llm_call",
+                        f"{purpose or 'model stream'} ({model})",
+                        model=model,
+                        purpose=purpose,
+                        tokens_in=None,
+                        tokens_out=None,
+                    )
                 return
             except Exception as e:
                 self._trace_end(gen, error=f"{type(e).__name__}: {e}")
