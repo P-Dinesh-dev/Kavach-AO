@@ -6,6 +6,8 @@ KNOWN_CASES are real hacked URLs from HANDOVER section 5. They are used only by
 
 from __future__ import annotations
 
+import re
+
 OFFICIAL_SUFFIXES: tuple[str, ...] = ("gov.in", "nic.in", "ac.in", "edu.in", "res.in")
 
 # Spam vocabulary from HANDOVER section 4 (Indonesian and Indian gambling terms, APK lures).
@@ -65,3 +67,50 @@ def build_grid() -> list[str]:
 def build_seeds() -> list[str]:
     """Kept for callers that want the whole grid; same list as build_grid()."""
     return build_grid()
+
+
+# Words that already make a seed a spam search, so it runs exactly as typed.
+_SPAM_WORDS = (
+    "slot", "gacor", "togel", "toto", "satta", "matka", "rummy", "casino", "aviator", "teen patti",
+    "bet", "judi", "poker", "jackpot", "apk", "rtp", "lottery",
+)
+_SEED_SUFFIX_ORDER: tuple[str, ...] = ("ac.in", "edu.in", "gov.in", "res.in", "nic.in")
+
+
+def expand_seed(seed: str, budget: int) -> list[str]:
+    """Search queries for one hunt seed, at most `budget` of them.
+
+    - A seed that is already a search (has "site:", quotes or a gambling word) runs as typed.
+    - A domain ("iitb.ac.in") becomes site:<domain> + each gambling keyword group.
+    - A name ("iit", "nit warangal") becomes <name> + site:<official suffix> + each keyword group, so the
+      seed narrows the hunt instead of replacing it ("iit" alone found only IIT homepages, Dec 2026).
+    """
+    s = " ".join(seed.split())
+    if not s or budget <= 0:
+        return []
+    low = s.lower()
+    if "site:" in low or '"' in s or any(w in low for w in _SPAM_WORDS):
+        return [s]
+    if re.fullmatch(r"[a-z0-9.-]+\.[a-z]{2,}", low) and "." in low:
+        return [f"site:{low} {kw}" for kw in KEYWORD_GROUPS][:budget]
+    out: list[str] = []
+    for i, kw in enumerate(KEYWORD_GROUPS):
+        suffix = _SEED_SUFFIX_ORDER[i % len(_SEED_SUFFIX_ORDER)]
+        out.append(f"{s} site:{suffix} {kw}")
+        if len(out) >= budget:
+            break
+    return out
+
+
+def expand_seeds(seeds: list[str], budget: int) -> list[str]:
+    """Queries for several seeds, sharing the budget round-robin so each seed gets its turn."""
+    per = [expand_seed(s, budget) for s in seeds if s and s.strip()]
+    out: list[str] = []
+    i = 0
+    while len(out) < budget and any(i < len(q) for q in per):
+        for q in per:
+            if i < len(q) and len(out) < budget:
+                out.append(q[i])
+        i += 1
+    return out
+

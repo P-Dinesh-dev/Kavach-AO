@@ -27,7 +27,7 @@ import tools.search as search
 import tools.sitemap as sitemap
 from agents.core import BaseAgent, Emitter, Finding, LLMError, null_emitter
 from agents.hunter import prompts, schemas
-from agents.hunter.seeds import KNOWN_CASES, STATE_PORTALS, build_grid
+from agents.hunter.seeds import KNOWN_CASES, STATE_PORTALS, build_grid, expand_seeds
 from tools.models import CertName
 
 log = logging.getLogger("kavach.hunter")
@@ -295,8 +295,8 @@ class HunterAgent(BaseAgent):
         cands: dict[str, _Candidate] = {}
         used = 0
 
-        if seeds:  # explicit seeds: as given, no rotation, paging or time filter
-            for q in list(seeds)[:seed_budget]:
+        if seeds:  # explicit seeds, expanded into spam searches (see expand_seed); no rotation or paging
+            for q in expand_seeds(list(seeds), seed_budget):
                 used += 1
                 await self.step(emit, f"Searching Google for {q}", query=q)
                 for r in await search.search(q, num=10):

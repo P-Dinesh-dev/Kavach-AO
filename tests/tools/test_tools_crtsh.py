@@ -58,9 +58,11 @@ async def test_cert_names_retries_once_on_502_then_succeeds():
 async def test_cert_names_gives_up_after_one_retry_and_does_not_cache():
     with respx.mock(assert_all_mocked=True) as rx:
         route = rx.get(CRT).mock(return_value=httpx.Response(502))
+        spotter = rx.get(crtsh.CERTSPOTTER_URL).mock(return_value=httpx.Response(503))
         assert await cert_names("example.gov.in") == []
     assert route.call_count == 2  # one request, one retry
-    assert crtsh.TIMEOUT_S == 20.0
+    assert spotter.call_count == 1  # then the Cert Spotter fallback, once
+    assert crtsh.TIMEOUT_S == 12.0
     with respx.mock(assert_all_mocked=True) as rx:
         rx.get(CRT).mock(return_value=httpx.Response(200, json=[]))
         assert await cert_names("example.gov.in") == []
@@ -70,3 +72,27 @@ async def test_empty_body_means_no_certificates():
     with respx.mock(assert_all_mocked=True) as rx:
         rx.get(CRT).mock(return_value=httpx.Response(200, text=""))
         assert await cert_names("quiet.gov.in") == []
+
+
+def test_parse_certspotter_keeps_names_under_the_domain():
+    from tools.crtsh import parse_certspotter
+
+    rows = [
+        {"not_before": "2026-01-01", "dns_names": ["*.lms.x.ac.in", "x.ac.in", "evil.com", "a b.x.ac.in"]},
+        {"not_before": "2026-02-01", "dns_names": ["slot.x.ac.in"]},
+        "junk",
+    ]
+    names = [c.name for c in parse_certspotter(rows, "x.ac.in")]
+    assert names == ["lms.x.ac.in", "slot.x.ac.in", "x.ac.in"]
+
+
+async def test_cert_spotter_answers_when_crt_sh_is_down():
+    with respx.mock(assert_all_mocked=True) as rx:
+        rx.get(CRT).mock(return_value=httpx.Response(404))
+        rx.get(crtsh.CERTSPOTTER_URL).mock(
+            return_value=httpx.Response(200, json=[{"not_before": "2026-03-01", "dns_names": ["slot.fallback.ac.in"]}])
+        )
+        names, error = await crtsh.cert_names_checked("fallback.ac.in")
+    assert error is None
+    assert [c.name for c in names] == ["slot.fallback.ac.in"]
+
