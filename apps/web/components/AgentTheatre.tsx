@@ -7,6 +7,7 @@ import AgentGraph from "./AgentGraph";
 import AgentTile from "./AgentTile";
 import EvidenceTray from "./EvidenceTray";
 import FollowUps from "./FollowUps";
+import HunterOrigin from "./HunterOrigin";
 import FindingsList from "./FindingsList";
 import LiveFeed from "./LiveFeed";
 import ReportPanel from "./ReportPanel";
@@ -108,6 +109,8 @@ export default function AgentTheatre({ scanId, events }: { scanId: string; event
 
       {/* ---- the agent screens ---- */}
       <section className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+        {/* A full scan has no Hunter run of its own: its screen shows how Hunter found this site. */}
+        {!names.includes("hunter") && writesReport && <HunterOrigin events={events} />}
         {tiles.map(({ tile, stats }) => (
           <AgentTile key={tile.name} tile={tile} stats={stats} report={tile.name === "translator" ? report : undefined} />
         ))}
