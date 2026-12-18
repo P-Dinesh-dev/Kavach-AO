@@ -136,8 +136,28 @@ def _suspicion_rank(name: str, third_party: set[str]) -> int:
     return 1 if name in third_party else 2
 
 
+def _link_suspicion(url: str) -> int:
+    """How spam-like a link looks, for reading order only (never evidence): betting words, long query strings,
+    random-looking or very deep paths first."""
+    parts = urlsplit(url)
+    text = (parts.path + "?" + parts.query).lower()
+    score = 0
+    if any(w in text for w in _BETTING_WORDS):
+        score += 4
+    if re.search(r"[a-z0-9]{12,}", parts.path.lower()) and re.search(r"\d", parts.path):
+        score += 1  # random-looking slugs such as /rummy-game-1bP2Nw.htm
+    if parts.query and len(parts.query) > 30:
+        score += 1
+    if parts.path.count("/") >= 5:
+        score += 1
+    return score
+
+
 def inner_links(html: str, base_url: str, domain: str, limit: int = MAX_PAGE_SWEEP) -> list[str]:
-    """Same-site page links from the homepage, in page order, without files, fragments or login pages."""
+    """Same-site page links from the homepage, without files, fragments or login pages.
+
+    The most spam-like links come first (otherwise page order), so pages left unread at the time limit
+    are the least likely to matter."""
     site = domain.lower().removeprefix("www.")
     seen: set[str] = set()
     out: list[str] = []
@@ -155,9 +175,8 @@ def inner_links(html: str, base_url: str, domain: str, limit: int = MAX_PAGE_SWE
             continue
         seen.add(key)
         out.append(url)
-        if len(out) >= limit:
-            break
-    return out
+    out.sort(key=_link_suspicion, reverse=True)  # stable: equal scores keep page order
+    return out[:limit]
 
 
 def _clean_domain(target: str) -> str:

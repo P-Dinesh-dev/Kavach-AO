@@ -501,3 +501,15 @@ async def test_third_party_host_is_fetched_once_for_the_takeover_check_and_the_s
     assert world.fetched.count(f"https://{news}/") == 1
     dang = by_kind(findings, "dangling_subdomain")
     assert len(dang) == 1 and dang[0].data["method"] == "fingerprint"
+
+
+def test_inner_links_puts_spam_like_pages_first_and_keeps_page_order_otherwise():
+    from agents.locksmith.agent import inner_links
+
+    html = (
+        '<a href="/about">About</a><a href="/admissions">Admissions</a>'
+        '<a href="/news/rummy-game-apk-1bP2Nw.htm">x</a><a href="/contact-us">Contact</a>'
+    )
+    links = inner_links(html, "https://www.x.ac.in/", "x.ac.in", limit=3)
+    assert links[0] == "https://www.x.ac.in/news/rummy-game-apk-1bP2Nw.htm"
+    assert links[1:] == ["https://www.x.ac.in/about", "https://www.x.ac.in/admissions"]

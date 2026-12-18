@@ -235,3 +235,18 @@ async def test_block_private_checks_every_redirect_hop():
         res = await fetch("https://public.example.gov.in/go", "desktop", block_private=True)
     assert res.error == "blocked: address is private or reserved"
     assert [h.location for h in res.redirect_chain] == ["http://169.254.169.254/x"]
+
+
+async def test_domain_throttle_lets_different_servers_of_one_org_go_faster():
+    # Different subdomains of one organisation only wait the organisation share (a quarter of the gap),
+    # so a big university's 40 subdomains are not read one every 2 s (adityauniversity.in, Dec 2026).
+    throttle = DomainThrottle(min_interval_s=0.4)
+    await throttle.wait("https://a.ac.in/")
+    start = time.monotonic()
+    await throttle.wait("https://lms.a.ac.in/")
+    gap = time.monotonic() - start
+    assert 0.08 <= gap < 0.3
+    # The same server still waits the full gap.
+    start = time.monotonic()
+    await throttle.wait("https://lms.a.ac.in/page")
+    assert time.monotonic() - start >= 0.38

@@ -74,14 +74,23 @@ _MAX_JS_HOPS = 3
 
 
 class DomainThrottle:
-    """Keeps at least `min_interval_s` between requests to the same registrable host.
+    """Polite spacing of requests, at two levels:
 
-    Slots are reserved synchronously, so concurrent callers queue up in order.
+    - the same server (exact host, "www." ignored) waits the full `min_interval_s` between requests;
+    - one organisation (registrable host, e.g. every *.adityauniversity.in) waits a quarter of that.
+
+    Before Dec 2026 every subdomain and inner page of an organisation shared one 2 s slot, which capped
+    Locksmith at ~30 requests a minute and left most of a big university's pages unchecked. Different
+    servers of one organisation may now be read in parallel, still never faster than 2 requests a second
+    for the whole organisation. Slots are reserved synchronously, so concurrent callers queue in order.
     """
+
+    ORG_SHARE = 0.25
 
     def __init__(self, min_interval_s: float | None = None) -> None:
         self._fixed = min_interval_s
-        self._next_slot: dict[str, float] = {}
+        self._next_host: dict[str, float] = {}
+        self._next_org: dict[str, float] = {}
 
     def interval(self) -> float:
         if self._fixed is not None:
@@ -89,11 +98,14 @@ class DomainThrottle:
         return get_settings().per_domain_min_interval_s
 
     async def wait(self, url: str) -> float:
-        """Reserve the next slot for this host and sleep until it. Returns seconds slept."""
-        key = registrable_host(url) or url
+        """Reserve the next slot for this server and organisation, and sleep until it. Returns seconds slept."""
+        host = (urlsplit(url).hostname or url).lower().removeprefix("www.")
+        org = registrable_host(url) or host
+        gap = self.interval()
         now = time.monotonic()
-        start = max(now, self._next_slot.get(key, 0.0))
-        self._next_slot[key] = start + self.interval()
+        start = max(now, self._next_host.get(host, 0.0), self._next_org.get(org, 0.0))
+        self._next_host[host] = start + gap
+        self._next_org[org] = start + gap * self.ORG_SHARE
         delay = start - now
         if delay > 0:
             await asyncio.sleep(delay)

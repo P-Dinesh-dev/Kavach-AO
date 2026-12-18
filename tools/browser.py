@@ -68,6 +68,9 @@ _PROFILE_CONTEXT: dict[Profile, dict[str, Any]] = {
 LAUNCH_OPTIONS: dict[str, Any] = {"headless": False, "args": ["--start-maximized"]}
 LAUNCH_HEADER = "x-playwright-launch-options"
 CONNECT_TIMEOUT_MS = 30_000
+# After the document loads: wait up to this long for images etc., then for the network to go quiet.
+LOAD_GRACE_MS = 10_000
+IDLE_GRACE_MS = 4_000
 SETTLE_MS = 1_000  # let late JS redirects (location.href) land before reading the page
 BLOCKED_EXTENSIONS = (".apk", ".exe", ".zip")
 
@@ -360,7 +363,22 @@ class BrowserSession:
         referer = _PROFILE_CONTEXT[self.profile]["extra_http_headers"].get("Referer")
         remote_url = rewrite_for_desktop(url, self.settings.browser_url_aliases)
         try:
-            await self.page.goto(remote_url, wait_until=wait, timeout=timeout_ms, referer=referer)
+            if wait == "networkidle":
+                # Busy sites (analytics, chat widgets, sliders, video) never go quiet for 500 ms, so
+                # waiting for "networkidle" timed out on pages that had fully loaded (adityauniversity.in,
+                # Dec 2026). Only the document itself is required; the rest is a best-effort settle.
+                await self.page.goto(remote_url, wait_until="domcontentloaded", timeout=timeout_ms, referer=referer)
+                grace: tuple[tuple[Literal["load", "networkidle"], int], ...] = (
+                    ("load", LOAD_GRACE_MS),
+                    ("networkidle", IDLE_GRACE_MS),
+                )
+                for state, ms in grace:
+                    try:
+                        await self.page.wait_for_load_state(state, timeout=ms)
+                    except Exception:  # noqa: BLE001, S112 - still busy: the page is already usable
+                        break
+            else:
+                await self.page.goto(remote_url, wait_until=wait, timeout=timeout_ms, referer=referer)
             await asyncio.sleep(SETTLE_MS / 1000)
         except Exception as e:  # noqa: BLE001 - Playwright timeout / net errors
             self.last_error = f"{type(e).__name__}: {e}"
