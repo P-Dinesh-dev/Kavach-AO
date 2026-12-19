@@ -1,0 +1,174 @@
+{
+  "generated_at": "2026-12-19T05:14:46+00:00",
+  "mode": "synthetic_only",
+  "label": "SYNTHETIC ONLY - NOT THE REAL TEST. Numbers measure the pipeline, not the classifier's accuracy on real pages.",
+  "seed": 42,
+  "versions": {
+    "sklearn": "1.9.1",
+    "numpy": "2.5.5"
+  },
+  "data": {
+    "real_pages_total": 0,
+    "real_per_label_total": {},
+    "synthetic_training_rows": 0,
+    "dev": {
+      "n": 686,
+      "per_label": {
+        "spam": 302,
+        "clean": 384
+      },
+      "sites": 35
+    },
+    "test": {
+      "n": 334,
+      "per_label": {
+        "spam": 148,
+        "clean": 186
+      },
+      "sites": 16,
+      "per_language": {
+        "en": 113,
+        "hi": 132,
+        "te": 89
+      }
+    },
+    "targets": {
+      "spam": 50,
+      "clean": 50,
+      "met": true
+    }
+  },
+  "split": {
+    "method": "GroupShuffleSplit(test_size=0.3) over synthetic vocabulary groups",
+    "site_overlap_dev_test": 0,
+    "synthetic_in_test": false,
+    "C_selected_by_cv": 8.0
+  },
+  "threshold": {
+    "value": 0.8741,
+    "chosen_on": "out-of-fold validation predictions (dev pages only)",
+    "precision_target": 0.9,
+    "target_met_on_validation": true,
+    "validation_metrics": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "confusion": {
+        "tp": 302,
+        "fp": 0,
+        "fn": 0,
+        "tn": 384
+      }
+    }
+  },
+  "test_metrics": {
+    "n": 334,
+    "n_spam": 148,
+    "n_clean": 186,
+    "threshold": 0.8741,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "accuracy": 1.0,
+    "confusion": {
+      "tp": 148,
+      "fp": 0,
+      "fn": 0,
+      "tn": 186
+    },
+    "roc_auc": 1.0,
+    "pr_auc": 1.0
+  },
+  "confidence_intervals_95": {
+    "resamples": 1000,
+    "seed": 42,
+    "precision": {
+      "low": 1.0,
+      "high": 1.0,
+      "undefined_resamples": 0
+    },
+    "recall": {
+      "low": 1.0,
+      "high": 1.0,
+      "undefined_resamples": 0
+    }
+  },
+  "per_language": {
+    "en": {
+      "n": 113,
+      "n_spam": 33,
+      "n_clean": 80,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "confusion": {
+        "tp": 33,
+        "fp": 0,
+        "fn": 0,
+        "tn": 80
+      }
+    },
+    "hi": {
+      "n": 132,
+      "n_spam": 55,
+      "n_clean": 77,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "confusion": {
+        "tp": 55,
+        "fp": 0,
+        "fn": 0,
+        "tn": 77
+      }
+    },
+    "te": {
+      "n": 89,
+      "n_spam": 60,
+      "n_clean": 29,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "confusion": {
+        "tp": 60,
+        "fp": 0,
+        "fn": 0,
+        "tn": 29
+      }
+    },
+    "mixed": {
+      "n": 0
+    }
+  },
+  "robustness": {
+    "clean_recall": 1.0,
+    "perturbations": {
+      "leetspeak": {
+        "recall": 1.0,
+        "delta_vs_clean_recall": 0.0
+      },
+      "zero_width": {
+        "recall": 1.0,
+        "delta_vs_clean_recall": 0.0
+      },
+      "homoglyph": {
+        "recall": 1.0,
+        "delta_vs_clean_recall": 0.0
+      },
+      "separator_not_designed_against": {
+        "recall": 0.9459,
+        "delta_vs_clean_recall": -0.0541
+      }
+    }
+  },
+  "targets": {
+    "assessed_on_real_pages": false,
+    "precision_ge_0.90": null,
+    "recall_ge_0.85": null,
+    "test_size_50_spam_50_clean": null
+  },
+  "error_review": {
+    "false_positives": 0,
+    "false_negatives": 0
+  }
+}
