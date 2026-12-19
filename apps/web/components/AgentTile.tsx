@@ -5,48 +5,49 @@ import { evidenceUrl } from "@/lib/api";
 import { withVncTicket } from "@/lib/auth";
 import type { AgentStats, AgentTileState } from "@/lib/derive";
 import { formatTime } from "@/lib/format";
+import { statusName, useT, type MessageKey, type TFunction } from "@/lib/i18n";
 import type { Event } from "@/lib/types";
 import { Pulse } from "@/components/ui";
 
-// What each agent does, shown under its name on the screen.
-const ROLE: Record<string, string> = {
-  hunter: "Searches Google for spam on official sites",
-  chameleon: "Opens the page as Googlebot, desktop and phone",
-  librarian: "Checks which spam pages Google has indexed",
-  locksmith: "Reads certificate logs, DNS and software",
-  translator: "Writes the English and Telugu report",
-  victim_sim: "Follows a Google result like a real visitor",
-  sweeper: "Reads official sitemaps for spam paths",
-  twin_hunter: "Looks for lookalike domains",
-  pathfinder: "Works out how the site was hacked and why it stayed hacked",
+// What each agent does, shown under its name on the screen (the agent's code name stays in Latin).
+const ROLE: Record<string, MessageKey> = {
+  hunter: "agents.role.hunter",
+  chameleon: "agents.role.chameleon",
+  librarian: "agents.role.librarian",
+  locksmith: "agents.role.locksmith",
+  translator: "agents.role.translator",
+  victim_sim: "agents.role.victimSim",
+  sweeper: "agents.role.sweeper",
+  twin_hunter: "agents.role.twinHunter",
+  pathfinder: "agents.role.pathfinder",
 };
 
 // Only Chameleon (and the Victim Simulator) drive a real browser. The others work through
 // search results, public records and plain web requests, so their screen shows the work log.
-const NO_BROWSER: Record<string, string> = {
-  hunter: "No browser screen: Hunter works through search results. Live log:",
-  librarian: "No browser screen: Librarian works through search results. Live log:",
-  locksmith: "No browser screen: Locksmith reads public records. Live log:",
-  translator: "No browser screen: Translator writes the report. Live log:",
-  pathfinder: "No browser screen: Pathfinder reads public records (software versions, vulnerability databases, web archives, DNS). Live log:",
+const NO_BROWSER: Record<string, MessageKey> = {
+  hunter: "agents.noBrowser.hunter",
+  librarian: "agents.noBrowser.librarian",
+  locksmith: "agents.noBrowser.locksmith",
+  translator: "agents.noBrowser.translator",
+  pathfinder: "agents.noBrowser.pathfinder",
 };
 
-const PROFILE: Record<string, string> = {
-  googlebot: "Googlebot",
-  mobile_google: "Phone from Google",
-  desktop: "Desktop visitor",
+const PROFILE: Record<string, MessageKey> = {
+  googlebot: "profile.googlebot",
+  mobile_google: "profile.mobileGoogle",
+  desktop: "profile.desktop",
 };
 
 const FINISHED = new Set(["done", "failed", "skipped"]);
 
-function logText(e: Event): string {
+function logText(t: TFunction, e: Event): string {
   if (e.type === "tool_call") {
     const tool = typeof e.data.tool === "string" ? e.data.tool : "tool";
     return `→ ${tool}: ${e.message}`;
   }
   if (e.type === "finding") {
     const sev = typeof e.data.severity === "number" ? ` [${e.data.severity}]` : "";
-    return `★ finding${sev}: ${e.message}`;
+    return t("agents.logFinding", { sev, message: e.message });
   }
   return e.message;
 }
@@ -87,6 +88,7 @@ function useNow(on: boolean): number {
 }
 
 function StateChip({ state }: { state: string | null }) {
+  const t = useT();
   const s = state ?? "waiting";
   const tone =
     s === "running"
@@ -97,9 +99,9 @@ function StateChip({ state }: { state: string | null }) {
           ? "bg-signal/20 text-signal"
           : "bg-paper/10 text-paper/70";
   return (
-    <span className={`inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 font-mono text-[10px] uppercase tracking-[0.12em] ${tone}`}>
+    <span className={`inline-flex h-6 flex-none items-center gap-1.5 rounded-full px-2.5 font-mono text-[10px] uppercase tracking-[0.12em] ${tone}`}>
       {s === "running" && <i className="h-1.5 w-1.5 animate-pulse rounded-full bg-ink" />}
-      {s}
+      {state ? statusName(t, state) : t("agents.waiting")}
     </span>
   );
 }
@@ -129,6 +131,7 @@ export default function AgentTile({
   /** Translator only: the report text as it streams in, shown as the screen. */
   report?: string;
 }) {
+  const t = useT();
   const running = tile.state === "running";
   const done = FINISHED.has(tile.state ?? "");
   const now = useNow(running);
@@ -162,53 +165,60 @@ export default function AgentTile({
     if (el && running) el.scrollTop = el.scrollHeight;
   }, [report, running]);
 
+  const roleKey = ROLE[tile.name];
+  const profileName = (p: string) => (PROFILE[p] ? t(PROFILE[p]) : p);
+  const agentLabel = tile.name.replace("_", " ");
+  const findingsCount = stats.findings;
+
   return (
-    <article className="flex flex-col gap-3">
+    <article className="flex min-w-0 flex-col gap-3">
       {/* ---- the screen ---- */}
       <div
-        className={`kv-tile flex flex-col ring-1 transition-shadow ${
+        className={`kv-tile flex min-w-0 flex-col ring-1 transition-shadow ${
           running ? "shadow-[0_0_0_1px_rgba(255,79,26,.5),0_30px_80px_-30px_rgba(255,79,26,.55)] ring-signal/40" : "ring-paper/5"
         }`}
       >
         {/* title bar */}
-        <header className="flex items-center gap-3 border-b border-paper/10 px-4 py-3">
-          <span className="flex gap-1.5" aria-hidden="true">
+        <header className="flex min-w-0 items-center gap-3 border-b border-paper/10 px-4 py-3">
+          <span className="flex flex-none gap-1.5" aria-hidden="true">
             <i className="h-2.5 w-2.5 rounded-full bg-paper/15" />
             <i className="h-2.5 w-2.5 rounded-full bg-paper/15" />
             <i className={`h-2.5 w-2.5 rounded-full ${running ? "bg-signal shadow-[0_0_8px_#ff4f1a]" : "bg-paper/15"}`} />
           </span>
           <div className="min-w-0 flex-1">
             <h3 className="flex items-center gap-2 font-display text-[18px] capitalize leading-none text-paper [font-variation-settings:'wght'_760,'wdth'_108]">
-              {tile.name.replace("_", " ")}
+              <span className="truncate">{agentLabel}</span>
               {running && <Pulse />}
             </h3>
             <p className="mt-1 truncate font-mono text-[9.5px] uppercase tracking-[0.12em] text-mute-ink">
-              {ROLE[tile.name] ?? "Agent"}
+              {roleKey ? t(roleKey) : t("agents.role.default")}
             </p>
           </div>
-          <span className="hidden font-mono text-[13px] tabular-nums text-paper/80 sm:block">
+          <span className="hidden flex-none font-mono text-[13px] tabular-nums text-paper/80 sm:block">
             {elapsed(stats.firstTs, stats.lastTs, running, now)}
           </span>
           <StateChip state={tile.state} />
         </header>
 
         {/* address bar: what the agent is looking at */}
-        <div className="flex items-center gap-2 px-4 pt-3">
+        <div className="flex min-w-0 items-center gap-2 px-4 pt-3">
           <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-full bg-paper/[0.07] px-3">
             <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 flex-none text-mute-ink" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden="true">
               <rect x="5" y="11" width="14" height="9" rx="2" />
               <path d="M8 11V8a4 4 0 0 1 8 0v3" />
             </svg>
             <span className="truncate font-mono text-[11px] text-paper/80">
-              {stats.url ?? (report ? `${tile.name}://report.html` : showLive || tile.screenshotPath ? "browser ready" : `${tile.name}://work-log`)}
+              {stats.url ??
+                (report
+                  ? `${tile.name}://report.html`
+                  : showLive || tile.screenshotPath
+                    ? t("agents.browserReady")
+                    : `${tile.name}://${t("agents.workLog")}`)}
             </span>
           </div>
           {shownProfile && (
-            <span
-              key={shownProfile}
-              className="kv-chip kv-chip-signal flex-none animate-[kv-fade_.4s_ease-out]"
-            >
-              {PROFILE[shownProfile] ?? shownProfile}
+            <span key={shownProfile} className="kv-chip kv-chip-signal max-w-[45%] flex-none truncate animate-[kv-fade_.4s_ease-out]">
+              {profileName(shownProfile)}
             </span>
           )}
         </div>
@@ -218,7 +228,7 @@ export default function AgentTile({
           {report ? (
             // Translator: the report itself is the screen, streaming in like a document being typed.
             <div ref={docRef} className="h-full overflow-y-auto bg-paper px-6 py-5 text-ink">
-              <p className="kv-label mb-3">Report for the site administrator · English</p>
+              <p className="kv-label mb-3">{t("agents.reportFor")}</p>
               <div className="whitespace-pre-wrap break-words text-[13px] leading-relaxed">
                 {report}
                 {running && <span className="kv-blink ml-0.5 text-signal">▌</span>}
@@ -228,7 +238,7 @@ export default function AgentTile({
             // View-only noVNC desktop. The sandbox keeps the remote page away from this origin.
             <iframe
               src={withVncTicket(tile.desktopUrl)}
-              title={`${tile.name} live desktop`}
+              title={t("agents.liveDesktop", { name: tile.name })}
               className="h-full w-full"
               sandbox="allow-scripts allow-same-origin"
             />
@@ -240,24 +250,24 @@ export default function AgentTile({
                 <img
                   key={v.profile}
                   src={evidenceUrl(v.path)}
-                  alt={`${tile.name}: ${PROFILE[v.profile] ?? v.profile}`}
+                  alt={t("agents.viewAlt", { name: tile.name, view: profileName(v.profile) })}
                   className={`absolute inset-0 h-full w-full object-top transition-opacity duration-700 ${
                     v.profile === "mobile_google" ? "object-contain bg-ink" : "object-cover"
                   } ${v.profile === current.profile ? "opacity-100" : "opacity-0"}`}
                 />
               ))}
-              <div className="absolute left-3 top-3 flex items-center gap-1.5 rounded-full bg-ink/80 px-2.5 py-1 backdrop-blur">
+              <div className="absolute left-3 top-3 flex max-w-[calc(100%-1.5rem)] items-center gap-1.5 rounded-full bg-ink/80 px-2.5 py-1 backdrop-blur">
                 {views.map((v) => (
                   <i
                     key={v.profile}
-                    title={PROFILE[v.profile] ?? v.profile}
-                    className={`h-1.5 rounded-full transition-all duration-500 ${
+                    title={profileName(v.profile)}
+                    className={`h-1.5 flex-none rounded-full transition-all duration-500 ${
                       v.profile === current.profile ? "w-5 bg-signal" : "w-1.5 bg-paper/40"
                     }`}
                   />
                 ))}
-                <span className="ml-1 font-mono text-[9.5px] uppercase tracking-[0.1em] text-paper">
-                  {PROFILE[current.profile] ?? current.profile}
+                <span className="ml-1 truncate font-mono text-[9.5px] uppercase tracking-[0.1em] text-paper">
+                  {profileName(current.profile)}
                 </span>
               </div>
             </div>
@@ -265,33 +275,35 @@ export default function AgentTile({
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={evidenceUrl(tile.screenshotPath)}
-              alt={`${tile.name} latest screenshot`}
+              alt={t("agents.latestShot", { name: tile.name })}
               className="h-full w-full object-cover object-top"
             />
           ) : tile.log.length > 0 ? (
             <ol
               ref={logRef}
-              className={`h-full space-y-1 overflow-y-auto p-4 font-mono text-[11.5px] leading-relaxed ${stats.findings > 0 ? "pt-11" : ""}`}
+              className={`h-full space-y-1 overflow-y-auto break-words p-4 font-mono text-[11.5px] leading-relaxed ${findingsCount > 0 ? "pt-11" : ""}`}
             >
-              <li className="text-mute-ink">{NO_BROWSER[tile.name] ?? "Works without a browser. Live log:"}</li>
+              <li className="text-mute-ink">{NO_BROWSER[tile.name] ? t(NO_BROWSER[tile.name]) : t("agents.noBrowser.default")}</li>
               {tile.log.map((e) => (
                 <li key={e.id} className={logClass(e)}>
                   <span className="mr-2 text-mute-ink">{formatTime(e.ts)}</span>
-                  {logText(e)}
+                  {logText(t, e)}
                 </li>
               ))}
               {running && <li className="animate-pulse text-signal">▌</li>}
             </ol>
           ) : (
             <div className="grid h-full place-items-center p-6 text-center">
-              <p className="kv-serif text-[20px] text-paper/60">{tile.note ?? (running ? "Starting up…" : "Waiting to start")}</p>
+              <p className="kv-serif text-[20px] text-paper/60">{tile.note ?? (running ? t("agents.starting") : t("agents.waitingToStart"))}</p>
             </div>
           )}
 
           {/* overlays */}
-          {stats.findings > 0 && (
-            <span className="absolute right-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-signal px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.1em] text-ink shadow-[0_6px_18px_-6px_rgba(255,79,26,.8)]">
-              ★ {stats.findings} finding{stats.findings === 1 ? "" : "s"} · sev {stats.topSeverity}
+          {findingsCount > 0 && (
+            <span className="absolute right-3 top-3 inline-flex max-w-[70%] items-center gap-1.5 truncate rounded-full bg-signal px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.1em] text-ink shadow-[0_6px_18px_-6px_rgba(255,79,26,.8)]">
+              {findingsCount === 1
+                ? t("agents.findingBadgeOne", { sev: stats.topSeverity })
+                : t("agents.findingBadgeMany", { count: findingsCount, sev: stats.topSeverity })}
             </span>
           )}
           {lastStep && (showLive || tile.screenshotPath) && (
@@ -304,17 +316,17 @@ export default function AgentTile({
 
         {/* meters */}
         <div className="grid grid-cols-3 gap-x-4 gap-y-3 px-4 pt-4 sm:grid-cols-6">
-          <Meter label="Steps" value={stats.steps} />
-          <Meter label="Tool calls" value={stats.toolCalls} />
-          <Meter label="AI calls" value={stats.llmCalls} />
-          <Meter label="Tokens" value={compact(stats.tokens)} />
-          <Meter label={stats.pages > 0 ? "Pages" : "Shots"} value={stats.pages > 0 ? stats.pages : stats.screenshots} />
-          <Meter label="Findings" value={stats.findings} hot={stats.topSeverity >= 60} />
+          <Meter label={t("agents.meter.steps")} value={stats.steps} />
+          <Meter label={t("agents.meter.toolCalls")} value={stats.toolCalls} />
+          <Meter label={t("agents.meter.aiCalls")} value={stats.llmCalls} />
+          <Meter label={t("agents.meter.tokens")} value={compact(stats.tokens)} />
+          <Meter label={stats.pages > 0 ? t("agents.meter.pages") : t("agents.meter.shots")} value={stats.pages > 0 ? stats.pages : stats.screenshots} />
+          <Meter label={t("agents.meter.findings")} value={stats.findings} hot={stats.topSeverity >= 60} />
         </div>
 
         {/* activity over the scan's timeline */}
         <div className="px-4 pt-4">
-          <div className="flex h-9 items-end gap-[3px]" aria-label={`${stats.events} events over time`}>
+          <div className="flex h-9 items-end gap-[3px]" role="img" aria-label={t("agents.activityAria", { count: stats.events })}>
             {stats.activity.map((v, i) => (
               <i
                 key={i}
@@ -327,12 +339,10 @@ export default function AgentTile({
 
         {/* footer ticker */}
         <footer className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-paper/10 px-4 py-2.5 font-mono text-[10px] uppercase tracking-[0.1em] text-mute-ink">
-          <span>{stats.events} events</span>
-          {stats.lastTool && (
-            <span className="normal-case tracking-normal text-cool">→ {stats.lastTool}</span>
-          )}
-          {stats.lastModel && <span className="normal-case tracking-normal">model {stats.lastModel}</span>}
-          {stats.piiMasked > 0 && <span className="text-gold">{stats.piiMasked} personal details masked</span>}
+          <span>{t("agents.events", { count: stats.events })}</span>
+          {stats.lastTool && <span className="normal-case tracking-normal text-cool">→ {stats.lastTool}</span>}
+          {stats.lastModel && <span className="normal-case tracking-normal">{t("agents.model", { model: stats.lastModel })}</span>}
+          {stats.piiMasked > 0 && <span className="text-gold">{t("agents.masked", { count: stats.piiMasked })}</span>}
           {stats.firstTs && (
             <span className="ml-auto tabular-nums">
               {formatTime(stats.firstTs)}
@@ -344,10 +354,10 @@ export default function AgentTile({
 
       {/* ---- what it did, under the screen ---- */}
       <div className="grid gap-3 md:grid-cols-[1fr_1fr]">
-        <div className="kv-card !p-4">
-          <p className="kv-label mb-3">Steps</p>
+        <div className="kv-card min-w-0 !p-4">
+          <p className="kv-label mb-3">{t("agents.section.steps")}</p>
           <ul className="flex flex-col gap-2.5 text-[13px] text-ink">
-            {tile.steps.length === 0 && <li className="text-mute">{tile.note ?? "No steps yet"}</li>}
+            {tile.steps.length === 0 && <li className="text-mute">{tile.note ?? t("agents.noSteps")}</li>}
             {tile.steps.map((s, i) => {
               // Steps that happened are ticked. While the agent is still working, its newest step is pending.
               const pending = !done && i === tile.steps.length - 1;
@@ -363,19 +373,19 @@ export default function AgentTile({
             })}
           </ul>
         </div>
-        <div className="kv-card !p-4">
-          <p className="kv-label mb-3">Findings</p>
+        <div className="kv-card min-w-0 !p-4">
+          <p className="kv-label mb-3">{t("agents.section.findings")}</p>
           {stats.lastFinding ? (
             <>
-              <p className="flex items-baseline gap-2">
+              <p className="flex flex-wrap items-baseline gap-2">
                 <span className={`kv-mid !text-[32px] ${stats.topSeverity >= 60 ? "text-signal" : ""}`}>{stats.topSeverity}</span>
-                <span className="kv-label">top severity · {stats.findings} in all</span>
+                <span className="kv-label">{t("agents.topSeverity", { count: stats.findings })}</span>
               </p>
-              <p className="kv-label mt-3">Latest</p>
-              <p className="mt-1 text-[13px] leading-snug">{stats.lastFinding}</p>
+              <p className="kv-label mt-3">{t("agents.latest")}</p>
+              <p className="mt-1 break-words text-[13px] leading-snug">{stats.lastFinding}</p>
             </>
           ) : (
-            <p className="text-[13px] text-mute">{done ? "Nothing found by this agent." : "None yet."}</p>
+            <p className="text-[13px] text-mute">{done ? t("agents.nothingFound") : t("agents.noneYet")}</p>
           )}
         </div>
       </div>

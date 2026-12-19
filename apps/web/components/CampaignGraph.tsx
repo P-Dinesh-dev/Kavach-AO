@@ -7,6 +7,7 @@ import { useMemo, type CSSProperties } from "react";
 import { Background, ReactFlow, type Edge, type Node } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { layoutCampaignGraph, type CampaignEdge, type CampaignNode } from "@/lib/campaigns";
+import { useT } from "@/lib/i18n";
 
 // Inline styles, not Tailwind classes: React Flow's own stylesheet is unlayered and would win
 // over Tailwind v4's layered utilities (same reason as AgentGraph.tsx).
@@ -28,6 +29,7 @@ export default function CampaignGraph({
   selected: number | null;
   onSelect: (campaign: number | null) => void;
 }) {
+  const t = useT();
   const layout = useMemo(() => layoutCampaignGraph(nodes), [nodes]);
   const campaignOf = useMemo(() => new Map(nodes.map((n) => [n.id, n.campaign] as const)), [nodes]);
 
@@ -56,8 +58,9 @@ export default function CampaignGraph({
           <div className="leading-tight">
             <div className="truncate font-mono">{n.label}</div>
             <div className="truncate text-[10px] font-normal uppercase tracking-[0.08em] opacity-75">
-              {n.type === "victim" ? "hacked site" : "spam host"} · {n.count} finding{n.count === 1 ? "" : "s"}
-              {n.campaign === null ? "" : ` · network ${n.campaign}`}
+              {n.type === "victim" ? t("campaignGraph.hackedSite") : t("campaignGraph.spamHost")} ·{" "}
+              {n.count === 1 ? t("campaignGraph.findingOne") : t("campaignGraph.findingMany", { count: n.count })}
+              {n.campaign === null ? "" : ` · ${t("campaignGraph.network", { n: n.campaign })}`}
             </div>
           </div>
         ),
@@ -85,14 +88,14 @@ export default function CampaignGraph({
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-4 text-xs text-mute">
         <span className="flex items-center gap-2">
-          <span className="inline-block h-3 w-3 rounded-full bg-ink" /> Hacked site
+          <span className="inline-block h-3 w-3 rounded-full bg-ink" /> {t("campaignGraph.hackedSite")}
         </span>
         <span className="flex items-center gap-2">
-          <span className="inline-block h-3 w-3 rounded-full bg-signal" /> Spam host (gambling or fake pages)
+          <span className="inline-block h-3 w-3 rounded-full bg-signal" /> {t("campaignGraph.legendSpam")}
         </span>
         {selected !== null && (
           <button type="button" onClick={() => onSelect(null)} className="kv-btn kv-btn-ghost kv-btn-sm">
-            Show all networks
+            {t("campaignGraph.showAll")}
           </button>
         )}
       </div>

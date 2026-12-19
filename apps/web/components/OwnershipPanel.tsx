@@ -3,9 +3,11 @@
 import { useEffect, useState } from "react";
 import { Notice } from "@/components/ui";
 import { errorMessage } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 import { getOwnership, verifyOwnership, type Ownership, type VerifyResult } from "@/lib/watchlist";
 
 function CopyButton({ text, label }: { text: string; label: string }) {
+  const t = useT();
   const [copied, setCopied] = useState(false);
 
   async function onCopy() {
@@ -19,8 +21,8 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   }
 
   return (
-    <button type="button" onClick={onCopy} className="kv-btn kv-btn-ghost kv-btn-sm" aria-label={`Copy ${label}`}>
-      {copied ? "Copied" : "Copy"}
+    <button type="button" onClick={onCopy} className="kv-btn kv-btn-ghost kv-btn-sm" aria-label={t("ownership.copyAria", { label })}>
+      {copied ? t("ownership.copied") : t("ownership.copy")}
     </button>
   );
 }
@@ -30,6 +32,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
  * to add, then checks the public DNS for it.
  */
 export default function OwnershipPanel({ domain, onVerified }: { domain: string; onVerified?: () => void }) {
+  const t = useT();
   const [info, setInfo] = useState<Ownership | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
@@ -70,14 +73,14 @@ export default function OwnershipPanel({ domain, onVerified }: { domain: string;
 
   return (
     <div className="kv-card space-y-3 text-[13px]">
-      <h3 className="kv-h3">Owner verification: {domain}</h3>
+      <h3 className="kv-h3 break-all">{t("ownership.title", { domain })}</h3>
 
-      {loadError && <Notice>Could not load the record: {loadError}</Notice>}
-      {!loadError && !info && <p className="text-mute">Loading...</p>}
+      {loadError && <Notice>{t("ownership.loadFailed", { error: loadError })}</Notice>}
+      {!loadError && !info && <p className="text-mute">{t("ownership.loading")}</p>}
 
       {info && verified && (
         <p className="rounded-xl border border-ok/50 bg-ok/10 p-3 text-ink">
-          Owner verified. The site&apos;s own team has confirmed this domain.
+          {t("ownership.verified")}
         </p>
       )}
 
@@ -89,54 +92,53 @@ export default function OwnershipPanel({ domain, onVerified }: { domain: string;
             void onCheck();
           }}
         >
-          <p className="text-mute">Ask the site&apos;s IT team to add this DNS TXT record, then press Check.</p>
+          <p className="text-mute">{t("ownership.ask")}</p>
           <dl className="grid gap-3">
             <div className="space-y-1">
-              <dt className="kv-label">Record name</dt>
+              <dt className="kv-label">{t("ownership.recordName")}</dt>
               <dd className="flex items-center gap-2">
                 <input
                   readOnly
                   value={info.record_name}
-                  aria-label="Record name"
+                  aria-label={t("ownership.recordName")}
                   onFocus={(e) => e.currentTarget.select()}
                   className="kv-input min-w-0 flex-1 font-mono text-xs"
                 />
-                <CopyButton text={info.record_name} label="record name" />
+                <CopyButton text={info.record_name} label={t("ownership.recordName")} />
               </dd>
             </div>
             <div className="space-y-1">
-              <dt className="kv-label">Record value</dt>
+              <dt className="kv-label">{t("ownership.recordValue")}</dt>
               <dd className="flex items-center gap-2">
                 <input
                   readOnly
                   value={info.record_value}
-                  aria-label="Record value"
+                  aria-label={t("ownership.recordValue")}
                   onFocus={(e) => e.currentTarget.select()}
                   className="kv-input min-w-0 flex-1 font-mono text-xs"
                 />
-                <CopyButton text={info.record_value} label="record value" />
+                <CopyButton text={info.record_value} label={t("ownership.recordValue")} />
               </dd>
             </div>
           </dl>
           <p className="text-[11.5px] text-mute">
-            The value is a random code. It does not give Kavach any access to the site. DNS changes can take a few
-            hours to show up, so press Check again later if needed.
+            {t("ownership.note")}
           </p>
           <button type="submit" disabled={checking} className="kv-btn">
-            {checking ? "Checking..." : "Check"}
+            {checking ? t("ownership.checking") : t("ownership.check")}
           </button>
         </form>
       )}
 
       {result && !result.verified && (
         <Notice>
-          <p>Not found yet. {result.detail}</p>
+          <p>{t("ownership.notFound", { detail: result.detail })}</p>
           {result.found.length > 0 && (
-            <p className="break-all font-mono text-xs">Found TXT values: {result.found.join(" | ")}</p>
+            <p className="break-all font-mono text-xs">{t("ownership.found", { values: result.found.join(" | ") })}</p>
           )}
         </Notice>
       )}
-      {checkError && <p className="font-medium text-signal">Check failed: {checkError}</p>}
+      {checkError && <p className="font-medium text-signal">{t("ownership.checkFailed", { error: checkError })}</p>}
     </div>
   );
 }

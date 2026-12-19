@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { evidenceUrl } from "@/lib/api";
-import { PROFILE_LABELS, agentColour } from "@/lib/format";
+import { agentColour } from "@/lib/format";
+import { useT, type MessageKey } from "@/lib/i18n";
 import type { ScreenshotData } from "@/lib/types";
 
 export interface EvidenceItem extends ScreenshotData {
@@ -10,13 +11,20 @@ export interface EvidenceItem extends ScreenshotData {
   ts: string;
 }
 
+const PROFILE_KEYS: Record<string, MessageKey> = {
+  googlebot: "profile.googlebot",
+  mobile_google: "profile.mobileGoogle",
+  desktop: "profile.desktop",
+};
+
 export default function EvidenceTray({ items }: { items: EvidenceItem[] }) {
+  const t = useT();
   const [open, setOpen] = useState<EvidenceItem | null>(null);
 
   return (
     <section className="kv-card flex min-w-0 flex-col gap-3">
-      <h2 className="kv-label">Evidence</h2>
-      {items.length === 0 && <p className="text-[13px] text-mute">No screenshots yet.</p>}
+      <h2 className="kv-label">{t("evidence.title")}</h2>
+      {items.length === 0 && <p className="text-[13px] text-mute">{t("evidence.empty")}</p>}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {items.map((it) => (
           <button
@@ -29,7 +37,7 @@ export default function EvidenceTray({ items }: { items: EvidenceItem[] }) {
             <img src={evidenceUrl(it.path)} alt={it.label} className="h-24 w-full object-cover" />
             <span className="kv-label truncate px-2.5 py-2 text-[10px] text-mute-ink">
               <span className={`font-semibold ${agentColour(it.agent)}`}>{it.agent}</span>{" "}
-              {it.profile ? PROFILE_LABELS[it.profile] ?? it.profile : it.label}
+              {it.profile ? (PROFILE_KEYS[it.profile] ? t(PROFILE_KEYS[it.profile]) : it.profile) : it.label}
             </span>
           </button>
         ))}
@@ -38,7 +46,7 @@ export default function EvidenceTray({ items }: { items: EvidenceItem[] }) {
       {open && (
         <div
           role="dialog"
-          aria-label="Screenshot"
+          aria-label={t("evidence.dialog")}
           className="fixed inset-0 z-50 flex cursor-zoom-out items-center justify-center bg-ink/80 p-4"
           onClick={() => setOpen(null)}
         >

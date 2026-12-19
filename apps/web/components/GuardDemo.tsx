@@ -3,11 +3,13 @@
 import { useState } from "react";
 import { errorMessage } from "@/lib/api";
 import { GUARD_MAX_CHARS, countsText, redactText, type GuardResult } from "@/lib/guard";
+import { useT } from "@/lib/i18n";
 
 // Masked placeholders look like [EMAIL_1] or [AADHAAR_1]. Split on them so each one can be highlighted.
 const MASK_PATTERN = /(\[[A-Z_]+_\d+\])/;
 
 export default function GuardDemo() {
+  const t = useT();
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<GuardResult | null>(null);
@@ -33,7 +35,7 @@ export default function GuardDemo() {
     <div className="kv-card-ink space-y-4">
       <div className="space-y-2">
         <label htmlFor="guard-input" className="kv-label block">
-          Paste text to check
+          {t("guard.label")}
         </label>
         <textarea
           id="guard-input"
@@ -44,7 +46,7 @@ export default function GuardDemo() {
             setInput(e.target.value);
             setResult(null);
           }}
-          placeholder="For example, a phone number or an email address"
+          placeholder={t("guard.placeholder")}
           className="kv-input bg-ink-3 font-mono text-xs text-paper border-line-ink"
         />
       </div>
@@ -56,15 +58,15 @@ export default function GuardDemo() {
           disabled={busy || input.trim() === ""}
           className="kv-btn kv-btn-signal"
         >
-          {busy ? "Masking..." : "Mask personal details"}
+          {busy ? t("guard.masking") : t("guard.mask")}
         </button>
-        {error && <span className="text-xs text-signal">Could not mask the text right now: {error}</span>}
+        {error && <span className="text-xs text-signal">{t("guard.failed", { error })}</span>}
       </div>
 
       {result && (
         <div className="space-y-2">
           <p className="kv-label">
-            {result.total === 0 ? "No personal details found." : `Masked ${result.total}: ${countsText(result.counts)}.`}
+            {result.total === 0 ? t("guard.none") : t("guard.masked", { total: result.total, counts: countsText(result.counts) })}
           </p>
           <div className="kv-term whitespace-pre-wrap break-words">
             {result.text.split(MASK_PATTERN).map((part, i) =>

@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { getEvents, listScans } from "@/lib/api";
-import { formatDateTime, formatTime } from "@/lib/format";
+import { formatTime } from "@/lib/format";
+import { formatDateTimeIn, useLang, useT, type MessageKey } from "@/lib/i18n";
 import type { Event } from "@/lib/types";
 
 /** Host of a URL or bare domain, lower-case, without "www.". */
@@ -43,6 +44,8 @@ const LOOKBACK_HUNTS = 6;
  * Sweeper reported a suspect page on this domain, with its searches and the pages it flagged here.
  */
 export default function HunterOrigin({ events }: { events: Event[] }) {
+  const t = useT();
+  const [lang] = useLang();
   const site = scanSite(events);
   const startedAt = events[0]?.ts ?? null;
   const [origin, setOrigin] = useState<Origin | null | undefined>(undefined);
@@ -92,6 +95,11 @@ export default function HunterOrigin({ events }: { events: Event[] }) {
   // No site to trace (no URL in the events yet) counts as "not used".
   const traced = site ? origin : null;
   const found = traced ?? null;
+  const stats: [MessageKey, number, boolean][] = [
+    ["hunterOrigin.stat.searches", found ? found.searches.length : 0, false],
+    ["hunterOrigin.stat.suspects", found ? found.totalSuspects : 0, false],
+    ["hunterOrigin.stat.onSite", found ? found.hits.length : 0, true],
+  ];
   return (
     <article className="flex flex-col gap-3">
       <div className="kv-tile flex flex-col ring-1 ring-paper/5">
@@ -105,12 +113,10 @@ export default function HunterOrigin({ events }: { events: Event[] }) {
             <h3 className="font-display text-[18px] leading-none text-paper [font-variation-settings:'wght'_760,'wdth'_108]">
               Hunter
             </h3>
-            <p className="mt-1 truncate font-mono text-[9.5px] uppercase tracking-[0.12em] text-mute-ink">
-              Searches Google for spam on official sites
-            </p>
+            <p className="mt-1 truncate font-mono text-[9.5px] uppercase tracking-[0.12em] text-mute-ink">{t("agents.role.hunter")}</p>
           </div>
-          <span className="inline-flex h-6 items-center rounded-full bg-paper/10 px-2.5 font-mono text-[10px] uppercase tracking-[0.12em] text-paper/80">
-            {traced === undefined ? "looking" : found ? "found this site" : "not used"}
+          <span className="inline-flex h-6 flex-none items-center rounded-full bg-paper/10 px-2.5 font-mono text-[10px] uppercase tracking-[0.12em] text-paper/80">
+            {traced === undefined ? t("hunterOrigin.looking") : found ? t("hunterOrigin.foundSite") : t("hunterOrigin.notUsed")}
           </span>
         </header>
 
@@ -127,13 +133,11 @@ export default function HunterOrigin({ events }: { events: Event[] }) {
         <div className="relative mx-4 mt-3 aspect-[16/10] overflow-hidden rounded-xl bg-ink">
           {traced === undefined ? (
             <div className="grid h-full place-items-center">
-              <p className="kv-serif text-[20px] text-paper/60">Tracing how this site was found…</p>
+              <p className="kv-serif text-[20px] text-paper/60">{t("hunterOrigin.tracing")}</p>
             </div>
           ) : found ? (
-            <ol className="h-full space-y-1 overflow-y-auto p-4 font-mono text-[11.5px] leading-relaxed">
-              <li className="text-mute-ink">
-                Hunter does not run in a full scan. It found this site in an earlier hunt; its log from that run:
-              </li>
+            <ol className="h-full space-y-1 overflow-y-auto break-words p-4 font-mono text-[11.5px] leading-relaxed">
+              <li className="text-mute-ink">{t("hunterOrigin.intro")}</li>
               {found.searches.map((e) => (
                 <li key={e.id} className="text-paper/90">
                   <span className="mr-2 text-mute-ink">{formatTime(e.ts)}</span>
@@ -142,35 +146,29 @@ export default function HunterOrigin({ events }: { events: Event[] }) {
               ))}
               {found.hits.map((e) => (
                 <li key={e.id} className="text-signal">
-                  <span className="mr-2 text-mute-ink">{formatTime(e.ts)}</span>★ suspect on this site: {e.message}
+                  <span className="mr-2 text-mute-ink">{formatTime(e.ts)}</span>{t("hunterOrigin.suspect", { message: e.message })}
                 </li>
               ))}
             </ol>
           ) : (
             <div className="grid h-full place-items-center p-6 text-center">
-              <p className="kv-serif text-[20px] text-paper/60">
-                Not used: this scan was started directly, so Hunter did not search for it.
-              </p>
+              <p className="kv-serif text-[20px] text-paper/60">{t("hunterOrigin.notUsedBody")}</p>
             </div>
           )}
           {found && (
             <span className="absolute right-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-signal px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.1em] text-ink">
-              ★ {found.hits.length} page{found.hits.length === 1 ? "" : "s"} on this site
+              {found.hits.length === 1 ? t("hunterOrigin.pagesOne") : t("hunterOrigin.pagesMany", { count: found.hits.length })}
             </span>
           )}
         </div>
 
         <div className="grid grid-cols-3 gap-x-4 gap-y-3 px-4 pt-4">
-          {[
-            ["Searches", found ? found.searches.length : 0],
-            ["Suspects in that hunt", found ? found.totalSuspects : 0],
-            ["On this site", found ? found.hits.length : 0],
-          ].map(([k, v]) => (
+          {stats.map(([k, v, hot]) => (
             <div key={k} className="min-w-0">
-              <p className="truncate font-mono text-[9px] uppercase tracking-[0.14em] text-mute-ink">{k}</p>
+              <p className="truncate font-mono text-[9px] uppercase tracking-[0.14em] text-mute-ink">{t(k)}</p>
               <p
                 className={`mt-1 font-display text-[22px] leading-none [font-variation-settings:'wght'_760,'wdth'_96] ${
-                  k === "On this site" && Number(v) > 0 ? "text-signal" : "text-paper"
+                  hot && Number(v) > 0 ? "text-signal" : "text-paper"
                 }`}
               >
                 {v}
@@ -183,28 +181,27 @@ export default function HunterOrigin({ events }: { events: Event[] }) {
           {found ? (
             <>
               <span className="normal-case tracking-normal">{found.huntLabel}</span>
-              <span className="ml-auto tabular-nums">{formatDateTime(found.started)}</span>
+              <span className="ml-auto tabular-nums">{formatDateTimeIn(found.started, lang)}</span>
             </>
           ) : (
-            <span>Full scans start from a site you give, or from a hunt</span>
+            <span>{t("hunterOrigin.footer")}</span>
           )}
         </footer>
       </div>
 
       <div className="kv-card !p-4">
-        <p className="kv-label mb-2">Where this scan came from</p>
+        <p className="kv-label mb-2">{t("hunterOrigin.cameFrom")}</p>
         {found ? (
-          <p className="text-[13px]">
-            Hunter flagged {found.hits.length} page{found.hits.length === 1 ? "" : "s"} on {site} in a hunt on{" "}
-            {formatDateTime(found.started)}; Chameleon confirmed it, and this full scan followed.{" "}
+          <p className="text-[13px] break-words">
+            {found.hits.length === 1
+              ? t("hunterOrigin.flaggedOne", { site, date: formatDateTimeIn(found.started, lang) })
+              : t("hunterOrigin.flaggedMany", { count: found.hits.length, site, date: formatDateTimeIn(found.started, lang) })}{" "}
             <Link href={`/scan/${encodeURIComponent(found.huntId)}`} className="kv-link">
-              Open that hunt
+              {t("hunterOrigin.openHunt")}
             </Link>
           </p>
         ) : (
-          <p className="text-[13px] text-mute">
-            {traced === undefined ? "Checking recent hunts…" : "No recent hunt flagged this site before this scan."}
-          </p>
+          <p className="text-[13px] text-mute">{traced === undefined ? t("hunterOrigin.checking") : t("hunterOrigin.none")}</p>
         )}
       </div>
     </article>

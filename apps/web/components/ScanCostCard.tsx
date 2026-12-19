@@ -2,20 +2,14 @@
 
 import { useEffect, useState } from "react";
 import { errorMessage } from "@/lib/api";
-import {
-  COST_NOTE,
-  formatInr,
-  formatTokens,
-  formatUsd,
-  getScanCost,
-  plural,
-  type ScanCost,
-} from "@/lib/costs";
+import { formatInr, formatTokens, formatUsd, getScanCost, type ScanCost } from "@/lib/costs";
+import { useT } from "@/lib/i18n";
 import { Stat } from "@/components/ui";
 
 type Loaded = { id: string; cost?: ScanCost; error?: string };
 
 export default function ScanCostCard({ scanId }: { scanId: string }) {
+  const t = useT();
   const [loaded, setLoaded] = useState<Loaded | null>(null);
 
   useEffect(() => {
@@ -36,47 +30,47 @@ export default function ScanCostCard({ scanId }: { scanId: string }) {
   const current = loaded && loaded.id === scanId ? loaded : null;
 
   // Errors are shown quietly: the cost card is extra detail, never a blocker for the verdict.
-  if (!current) return <p className="text-[13px] text-mute">Working out AI costs...</p>;
-  if (current.error || !current.cost) return <p className="text-[13px] text-mute">AI cost details are unavailable right now.</p>;
+  if (!current) return <p className="text-[13px] text-mute">{t("costCard.working")}</p>;
+  if (current.error || !current.cost) return <p className="text-[13px] text-mute">{t("costCard.unavailable")}</p>;
 
   const c = current.cost;
   const tokens = c.tokens_in + c.tokens_out;
 
   return (
     <section className="kv-card flex flex-col gap-4 text-[13px]">
-      <h2 className="kv-label">AI cost for this scan</h2>
+      <h2 className="kv-label">{t("costCard.title")}</h2>
 
       {c.calls === 0 ? (
-        <p className="text-mute">No AI calls recorded for this scan (older scans were not costed).</p>
+        <p className="text-mute">{t("costCard.noCalls")}</p>
       ) : (
         <>
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
-            <Stat label="AI calls" value={c.calls} />
-            <Stat label="Tokens" value={formatTokens(tokens)} />
-            <Stat label="≈ Cost (list price)" value={formatInr(c.cost_inr)} />
+            <Stat label={t("theatreView.stat.aiCalls")} value={c.calls} />
+            <Stat label={t("theatreView.stat.tokens")} value={formatTokens(tokens)} />
+            <Stat label={t("costCard.cost")} value={formatInr(c.cost_inr)} />
           </div>
           {c.pii_redactions > 0 && (
             <p className="text-[12px] text-mute">
-              Masked {plural(c.pii_redactions, "personal detail")} before the text was sent to a model.
+              {c.pii_redactions === 1 ? t("costCard.maskedOne") : t("costCard.maskedMany", { count: c.pii_redactions })}
             </p>
           )}
           {c.unpriced_calls > 0 && (
             <p className="text-[12px] text-mute">
-              {plural(c.unpriced_calls, "call")} had no known list price and are not in the total.
+              {c.unpriced_calls === 1 ? t("costCard.unpricedOne") : t("costCard.unpricedMany", { count: c.unpriced_calls })}
             </p>
           )}
           {c.by_model.length > 0 && (
             <details className="text-[12px]">
-              <summary className="kv-label cursor-pointer">Per model</summary>
+              <summary className="kv-label cursor-pointer">{t("costCard.perModel")}</summary>
               <div className="mt-3 overflow-x-auto">
                 <table className="kv-table min-w-[480px]">
                   <thead>
                     <tr>
-                      <th>Model</th>
-                      <th>Provider</th>
-                      <th>Calls</th>
-                      <th>Tokens</th>
-                      <th>Cost (list)</th>
+                      <th>{t("costCard.th.model")}</th>
+                      <th>{t("costCard.th.provider")}</th>
+                      <th>{t("costCard.th.calls")}</th>
+                      <th>{t("costCard.th.tokens")}</th>
+                      <th>{t("costCard.th.cost")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -97,7 +91,7 @@ export default function ScanCostCard({ scanId }: { scanId: string }) {
         </>
       )}
 
-      <p className="text-[12px] text-mute">{COST_NOTE}</p>
+      <p className="text-[12px] text-mute">{t("costCard.note")}</p>
     </section>
   );
 }

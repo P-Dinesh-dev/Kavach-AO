@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { listScans } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTimeIn, levelName, statusName, useLang, useT } from "@/lib/i18n";
 import type { Scan } from "@/lib/types";
 import { Row, initials } from "@/components/ui";
 
@@ -14,6 +14,8 @@ const POLL_MS = 10_000;
  * keeps polling while any of them still runs.
  */
 export default function FollowUps({ domains, after }: { domains: string[]; after: string | null }) {
+  const t = useT();
+  const [lang] = useLang();
   const [scans, setScans] = useState<Scan[] | null>(null);
   // A stable key: the parent rebuilds the array on every event.
   const key = domains.join(",");
@@ -53,13 +55,10 @@ export default function FollowUps({ domains, after }: { domains: string[]; after
   return (
     <section className="kv-card flex min-w-0 flex-col gap-3">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="kv-label">Reports · full scans started</h2>
-        <span className="kv-label">{domains.length} sites</span>
+        <h2 className="kv-label">{t("followUps.title")}</h2>
+        <span className="kv-label">{t("followUps.sites", { count: domains.length })}</span>
       </div>
-      <p className="text-[13px] text-mute">
-        A hunt does not write a report itself. Each site it confirmed gets its own full scan, and that scan
-        writes the report (English and Telugu) and the CERT-In evidence pack. Open one below.
-      </p>
+      <p className="text-[13px] text-mute">{t("followUps.body")}</p>
       <ul className="flex flex-col gap-2">
         {domains.map((d, i) => {
           const s = scans?.find((x) => x.domain === d || x.target.includes(d));
@@ -72,13 +71,13 @@ export default function FollowUps({ domains, after }: { domains: string[]; after
                 title={d}
                 meta={
                   s
-                    ? `${s.status === "running" ? "Scanning now" : s.status} · ${formatDateTime(s.started)}`
+                    ? `${s.status === "running" ? t("followUps.scanningNow") : statusName(t, s.status)} · ${formatDateTimeIn(s.started, lang)}`
                     : scans === null
-                      ? "Looking for its scan…"
-                      : "Queued, not started yet"
+                      ? t("followUps.looking")
+                      : t("followUps.queued")
                 }
                 figure={s?.risk_score != null ? s.risk_score : s?.status === "running" ? "…" : "-"}
-                sub={s?.level ?? (s ? "no verdict yet" : "")}
+                sub={s ? (s.level ? levelName(t, s.level) : t("common.noVerdict")) : ""}
               />
             </li>
           );

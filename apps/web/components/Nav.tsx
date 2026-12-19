@@ -5,9 +5,13 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { API } from "@/lib/api";
 import { logout, useAuthSnapshot } from "@/lib/auth";
+import { useT, type MessageKey, type TFunction } from "@/lib/i18n";
+import { roleLabel, useSessionUser } from "@/lib/session";
 import AgentCrew from "./AgentCrew";
+import LanguageSwitch from "./LanguageSwitch";
+import { replayTour } from "./Onboarding";
 
-type Item = { href: string; label: string; protected: boolean; icon: ReactNode };
+type Item = { href: string; labelKey: MessageKey; protected: boolean; adminOnly?: boolean; icon: ReactNode };
 
 // 24px stroke icons, drawn with currentColor.
 const I = {
@@ -25,22 +29,26 @@ const I = {
   guide: <><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z" /><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5" /></>,
   health: <><path d="M3 12h4l2.5-6 4 12 2.5-6H21" /></>,
   out: <><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4" /><path d="M10 16l-4-4 4-4M6 12h10" /></>,
+  tour: <><circle cx="12" cy="12" r="9" /><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .9-1 1.6v.5" /><path d="M12 17h.01" /></>,
+  chevron: <><path d="m6 9 6 6 6-6" /></>,
+  admin: <><circle cx="9" cy="8" r="3.2" /><path d="M3 20c.7-3.2 3.1-5 6-5s5.3 1.8 6 5" /><path d="M16 5.5a3 3 0 0 1 0 5.8M18 15c1.6.6 2.6 2.2 3 5" /></>,
 };
 
 const LINKS: Item[] = [
-  { href: "/", label: "Hunt", protected: true, icon: I.hunt },
-  { href: "/scan", label: "Scan", protected: true, icon: I.scan },
-  { href: "/theatre", label: "Theatre", protected: true, icon: I.theatre },
-  { href: "/evidence", label: "Evidence", protected: true, icon: I.evidence },
-  { href: "/rootcauses", label: "Root causes", protected: true, icon: I.rootcause },
-  { href: "/campaigns", label: "Campaigns", protected: true, icon: I.campaigns },
-  { href: "/twins", label: "Lookalikes", protected: true, icon: I.twins },
-  { href: "/watchlist", label: "Watchlist", protected: true, icon: I.watch },
-  { href: "/memory", label: "Memory", protected: true, icon: I.memory },
-  { href: "/usage", label: "Usage", protected: true, icon: I.usage },
-  { href: "/check", label: "Check a link", protected: false, icon: I.check },
-  { href: "/guide", label: "Cleanup guide", protected: false, icon: I.guide },
-  { href: "/health", label: "India health", protected: false, icon: I.health },
+  { href: "/", labelKey: "nav.hunt", protected: true, icon: I.hunt },
+  { href: "/scan", labelKey: "nav.scan", protected: true, icon: I.scan },
+  { href: "/theatre", labelKey: "nav.theatre", protected: true, icon: I.theatre },
+  { href: "/evidence", labelKey: "nav.evidence", protected: true, icon: I.evidence },
+  { href: "/rootcauses", labelKey: "nav.rootcauses", protected: true, icon: I.rootcause },
+  { href: "/campaigns", labelKey: "nav.campaigns", protected: true, icon: I.campaigns },
+  { href: "/twins", labelKey: "nav.twins", protected: true, icon: I.twins },
+  { href: "/watchlist", labelKey: "nav.watchlist", protected: true, icon: I.watch },
+  { href: "/memory", labelKey: "nav.memory", protected: true, icon: I.memory },
+  { href: "/usage", labelKey: "nav.usage", protected: true, icon: I.usage },
+  { href: "/admin", labelKey: "admin.navLabel", protected: true, adminOnly: true, icon: I.admin },
+  { href: "/check", labelKey: "nav.check", protected: false, icon: I.check },
+  { href: "/guide", labelKey: "nav.guide", protected: false, icon: I.guide },
+  { href: "/health", labelKey: "nav.health", protected: false, icon: I.health },
 ];
 
 function Icon({ children, size = 19 }: { children: ReactNode; size?: number }) {
@@ -58,22 +66,26 @@ function isActive(pathname: string, href: string): boolean {
 }
 
 /** Name of the current section for the breadcrumb ("/scan/abc/verdict" -> Scan / Verdict). */
-function crumb(pathname: string): string[] {
+function crumb(pathname: string, t: TFunction): string[] {
   const hit = LINKS.find((l) => l.href !== "/" && isActive(pathname, l.href));
-  if (pathname.startsWith("/replay")) return ["Replay"];
-  if (pathname === "/login") return ["Sign in"];
-  if (!hit) return pathname === "/" ? ["Hunt"] : [];
-  const parts = [hit.label];
-  if (pathname.endsWith("/verdict")) parts.push("Verdict");
-  else if (pathname !== hit.href) parts.push("Detail");
+  if (pathname.startsWith("/replay")) return [t("crumb.replay")];
+  if (pathname === "/login") return [t("crumb.signin")];
+  if (!hit) return pathname === "/" ? [t("nav.hunt")] : [];
+  const parts = [t(hit.labelKey)];
+  if (pathname.endsWith("/verdict")) parts.push(t("crumb.verdict"));
+  else if (pathname !== hit.href) parts.push(t("crumb.detail"));
   return parts;
 }
 
 function useVisibleLinks() {
   const snap = useAuthSnapshot();
+  const user = useSessionUser();
   // Protected links stay visible until the auth status is known, then hide when a login is required.
   const hideProtected = snap.ready && snap.required && !snap.loggedIn;
-  return { snap, links: LINKS.filter((l) => !(hideProtected && l.protected)) };
+  // Admin links need the admin role. With auth off (local dev) the API treats every visitor as admin, so do we.
+  const isAdmin = !snap.required || user?.role === "admin";
+  const links = LINKS.filter((l) => !(hideProtected && l.protected) && !(l.adminOnly && !isAdmin));
+  return { snap, user, links };
 }
 
 /** API reachability for the status pill: polled every 30 s. */
@@ -128,12 +140,13 @@ function Scramble({ text }: { text: string }) {
 
 /** Centred search pill (reference): type a page name or a site, Enter jumps; "/" focuses it. */
 function Search({ links }: { links: Item[] }) {
+  const t = useT();
   const router = useRouter();
   const [q, setQ] = useState("");
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null;
-      if (e.key !== "/" || (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      const target = e.target as HTMLElement | null;
+      if (e.key !== "/" || (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
       e.preventDefault();
       document.getElementById("kv-search")?.focus();
     };
@@ -144,7 +157,7 @@ function Search({ links }: { links: Item[] }) {
     e.preventDefault();
     const v = q.trim();
     if (!v) return;
-    const hit = links.find((l) => l.label.toLowerCase().startsWith(v.toLowerCase()));
+    const hit = links.find((l) => t(l.labelKey).toLowerCase().startsWith(v.toLowerCase()));
     // A page name jumps to the page; anything else is treated as a site or link to check.
     router.push(hit ? hit.href : `/check?url=${encodeURIComponent(v)}`);
     setQ("");
@@ -152,6 +165,7 @@ function Search({ links }: { links: Item[] }) {
   return (
     <form
       onSubmit={go}
+      role="search"
       className="absolute left-1/2 top-1/2 hidden h-[34px] w-[340px] -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-full bg-ink/[0.06] pl-3.5 pr-2 text-mute transition-shadow focus-within:bg-paper focus-within:shadow-[0_0_0_1px_rgba(5,5,6,.12),0_0_0_4px_rgba(255,79,26,.22)] lg:flex"
     >
       <svg viewBox="0 0 24 24" className="h-[14px] w-[14px] flex-none" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" aria-hidden="true">
@@ -162,11 +176,11 @@ function Search({ links }: { links: Item[] }) {
         id="kv-search"
         value={q}
         onChange={(e) => setQ(e.target.value)}
-        placeholder="Jump to a page or check a link"
-        aria-label="Search pages or check a link"
+        placeholder={t("nav.searchPlaceholder")}
+        aria-label={t("nav.searchLabel")}
         className="h-full min-w-0 flex-1 border-0 bg-transparent font-mono text-[11px] tracking-[0.02em] text-ink outline-none placeholder:text-mute"
       />
-      <kbd className="grid h-[18px] min-w-[18px] place-items-center rounded-[5px] border border-line font-mono text-[10px] text-mute">/</kbd>
+      <kbd aria-hidden="true" className="grid h-[18px] min-w-[18px] place-items-center rounded-[5px] border border-line font-mono text-[10px] text-mute">/</kbd>
     </form>
   );
 }
@@ -187,6 +201,7 @@ export function Wordmark({ className = "" }: { className?: string }) {
  *  rounded-square items spread down the full height, one signal tile that slides to the active
  *  page (white icon, soft glow), icons that slide in on load, log out pinned to the bottom. */
 export function Rail() {
+  const t = useT();
   const pathname = usePathname();
   const router = useRouter();
   const { snap, links } = useVisibleLinks();
@@ -205,7 +220,7 @@ export function Rail() {
       className="sticky top-14 hidden h-[calc(100vh-56px)] w-[88px] flex-none border-r border-line bg-paper-3/70 md:block"
       style={{ "--step": step } as CSSProperties}
     >
-      <nav className="relative h-full" aria-label="Kavach">
+      <nav className="relative h-full" aria-label={t("nav.main")}>
         {active >= 0 && (
           <span
             aria-hidden="true"
@@ -215,13 +230,14 @@ export function Rail() {
         )}
         {links.map((l, i) => {
           const on = i === active;
+          const label = t(l.labelKey);
           return (
             <Link
               key={l.href}
               href={l.href}
-              aria-label={l.label}
+              aria-label={label}
               aria-current={on ? "page" : undefined}
-              data-tip={l.label}
+              data-tip={label}
               style={{ top: `calc(25px + var(--step) * ${i})`, animationDelay: `${100 + i * 25}ms` }}
               className={`kv-ri absolute left-4 z-[1] grid h-14 w-14 place-items-center rounded-2xl transition-colors duration-200 ${
                 on ? "text-paper" : "text-ink/65 hover:bg-ink/[0.06] hover:text-ink"
@@ -235,8 +251,8 @@ export function Rail() {
           <button
             type="button"
             onClick={onLogout}
-            aria-label="Log out"
-            data-tip="Log out"
+            aria-label={t("nav.logout")}
+            data-tip={t("nav.logout")}
             className="kv-ri absolute bottom-[25px] left-4 z-[1] grid h-14 w-14 place-items-center rounded-2xl text-ink/65 transition-colors hover:bg-ink/[0.06] hover:text-signal"
           >
             <Icon size={26}>{I.out}</Icon>
@@ -247,19 +263,25 @@ export function Rail() {
   );
 }
 
-/** Top bar: wordmark (mobile), breadcrumb, API status; on phones also the scrolling nav. */
+/** Top bar: wordmark, breadcrumb, language switch, tour, API status and log out. On phones the
+ *  section links sit behind one "Menu" row (no sideways scrolling). */
 export default function Nav() {
+  const t = useT();
   const pathname = usePathname();
   const router = useRouter();
-  const { snap, links } = useVisibleLinks();
+  const { snap, user, links } = useVisibleLinks();
   const online = useApiOnline();
+  const [menuOpen, setMenuOpen] = useState(false);
   if (pathname === "/login") return null;
-  const parts = crumb(pathname);
+  const parts = crumb(pathname, t);
+  const current = links.find((l) => isActive(pathname, l.href));
 
   function onLogout() {
     logout();
     router.replace("/login");
   }
+
+  const apiLabel = online === null ? t("nav.apiChecking") : online ? t("nav.apiOnlineShort") : t("nav.apiOfflineShort");
 
   return (
     <header className="sticky top-0 z-20 border-b border-line bg-paper/90 backdrop-blur-md">
@@ -272,10 +294,10 @@ export default function Nav() {
           <span className="hidden w-[88px] flex-none justify-center font-display text-[15px] uppercase tracking-[0.03em] [font-variation-settings:'wght'_820,'wdth'_92] md:flex">
             Kavach
           </span>
-          <span className="kv-label hidden !text-[9.5px] md:inline">Dashboard</span>
+          <span className="kv-label hidden !text-[9.5px] md:inline">{t("nav.dashboard")}</span>
           {parts.map((p) => (
             <span key={p} className="kv-label hidden items-center gap-2.5 !text-[9.5px] !text-ink md:flex">
-              <span className="text-ink/30">/</span>
+              <span className="text-ink/30" aria-hidden="true">/</span>
               <Scramble text={p} />
             </span>
           ))}
@@ -286,50 +308,96 @@ export default function Nav() {
           className="pointer-events-none absolute right-[130px] top-[3px] hidden text-ink 2xl:block"
         />
         <div className="ml-auto flex items-center gap-2">
+          <LanguageSwitch />
+          <button
+            type="button"
+            onClick={replayTour}
+            aria-label={t("nav.tour")}
+            title={t("nav.tour")}
+            className="inline-flex h-8 flex-none items-center gap-1.5 rounded-full border border-line px-2 text-[12px] font-medium text-ink transition-colors hover:bg-ink/5 md:px-2.5"
+          >
+            <Icon size={16}>{I.tour}</Icon>
+            <span className="hidden md:inline">{t("nav.tour")}</span>
+          </button>
           <span
-            className={`inline-flex h-7 items-center gap-1.5 rounded-full border pl-2 pr-2.5 text-[11px] font-medium ${
-              online ? "border-signal/45 text-ink" : "border-line text-mute"
+            className={`inline-flex h-7 flex-none items-center gap-1.5 rounded-full border px-1.5 text-[11px] font-medium md:pl-2 md:pr-2.5 ${
+              online ? "border-signal/45 text-ink" : "border-line text-ink"
             }`}
-            title={online === false ? `API unreachable (${API})` : "API reachable"}
+            title={online === false ? t("nav.apiOffline", { api: API }) : t("nav.apiOnline")}
           >
             <i
+              aria-hidden="true"
               className={`h-[7px] w-[7px] rounded-full ${
                 online ? "bg-signal shadow-[0_0_0_3px_rgba(255,79,26,0.22)]" : "bg-ink/30"
               }`}
             />
-            {online === null ? "Checking" : online ? "Online" : "Offline"}
+            <span className="sr-only md:not-sr-only">{apiLabel}</span>
           </span>
           {snap.loggedIn && (
-            <button
-              type="button"
-              onClick={onLogout}
-              title="Log out"
-              className="relative isolate grid h-[30px] w-[30px] place-items-center rounded-full bg-[conic-gradient(var(--color-signal),var(--color-gold),var(--color-signal))] transition-transform hover:scale-[1.08]"
-            >
-              <span className="absolute inset-[2px] -z-10 rounded-full bg-ink" />
-              <span className="font-display text-[9.5px] text-paper [font-variation-settings:'wght'_800,'wdth'_100]">KV</span>
-              <span className="sr-only">Log out</span>
-            </button>
+            <div className="flex min-w-0 items-center gap-1">
+              {/* Username and role on tablets and up; phones keep only the sign-out button to avoid sideways overflow. */}
+              {user && (
+                <span className="hidden h-7 min-w-0 items-center gap-1.5 rounded-full bg-ink/[0.06] pl-2.5 pr-1 text-[11.5px] font-medium md:inline-flex">
+                  <span className="max-w-[120px] truncate">{user.username}</span>
+                  <span className={`kv-chip !h-[22px] !px-2 !text-[10.5px] ${user.role === "admin" ? "kv-chip-ink" : ""}`}>
+                    {roleLabel(t, user.role)}
+                  </span>
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={onLogout}
+                title={t("admin.signOut")}
+                aria-label={user ? `${t("admin.signOut")} (${user.username})` : t("admin.signOut")}
+                className="grid h-7 w-7 flex-none place-items-center rounded-full text-ink/65 transition-colors hover:bg-ink/[0.06] hover:text-signal"
+              >
+                <Icon size={16}>{I.out}</Icon>
+              </button>
+            </div>
           )}
         </div>
       </div>
-      <nav className="flex gap-1.5 overflow-x-auto px-4 pb-3 md:hidden">
-        {links.map((l) => {
-          const on = isActive(pathname, l.href);
-          return (
-            <Link
-              key={l.href}
-              href={l.href}
-              className={`inline-flex h-8 flex-none items-center gap-1.5 rounded-full px-3 text-[12px] font-medium ${
-                on ? "bg-signal text-paper" : "bg-ink/5 text-slate-700"
-              }`}
-            >
-              <Icon>{l.icon}</Icon>
-              {l.label}
-            </Link>
-          );
-        })}
-      </nav>
+      <div className="border-t border-line px-4 py-2 md:hidden">
+        <button
+          type="button"
+          aria-expanded={menuOpen}
+          aria-controls="kv-mobile-nav"
+          onClick={() => setMenuOpen((open) => !open)}
+          className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl bg-ink/[0.06] px-3 text-left text-[13px] font-medium text-ink"
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            {current && <Icon>{current.icon}</Icon>}
+            <span className="truncate">{current ? t(current.labelKey) : t("nav.menu")}</span>
+          </span>
+          <span className="flex flex-none items-center gap-2 text-mute">
+            <span className="kv-label !text-[10px]">{t("nav.menu")}</span>
+            <span className={`transition-transform ${menuOpen ? "rotate-180" : ""}`}>
+              <Icon size={16}>{I.chevron}</Icon>
+            </span>
+          </span>
+        </button>
+        {menuOpen && (
+          <nav id="kv-mobile-nav" aria-label={t("nav.main")} className="mt-2 grid grid-cols-2 gap-1.5 pb-1">
+            {links.map((l) => {
+              const on = isActive(pathname, l.href);
+              return (
+                <Link
+                  key={l.href}
+                  href={l.href}
+                  aria-current={on ? "page" : undefined}
+                  onClick={() => setMenuOpen(false)}
+                  className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-3 text-[13px] font-medium ${
+                    on ? "bg-signal text-ink" : "bg-ink/5 text-ink"
+                  }`}
+                >
+                  <Icon>{l.icon}</Icon>
+                  <span className="min-w-0 break-words">{t(l.labelKey)}</span>
+                </Link>
+              );
+            })}
+          </nav>
+        )}
+      </div>
     </header>
   );
 }

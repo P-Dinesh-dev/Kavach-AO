@@ -4,8 +4,10 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { errorMessage, startScan } from "@/lib/api";
 import { PageHead } from "@/components/ui";
+import { useT } from "@/lib/i18n";
 
 export default function NewScanPage() {
+  const t = useT();
   const router = useRouter();
   const [target, setTarget] = useState("");
   const [busy, setBusy] = useState(false);
@@ -15,7 +17,7 @@ export default function NewScanPage() {
     e.preventDefault();
     const value = target.trim();
     if (!value) {
-      setError("Enter a domain or URL.");
+      setError(t("scan.enterTarget"));
       return;
     }
     setBusy(true);
@@ -32,32 +34,39 @@ export default function NewScanPage() {
   return (
     <div className="space-y-6">
       <PageHead
-        eyebrow="New scan"
-        title="Scan a site"
+        eyebrow={t("scan.eyebrow")}
+        title={t("scan.title")}
         lede={
           <>
-            Enter a domain (for example <code className="font-mono text-[12px]">example.gov.in</code>) or a full URL. The
-            scan opens the agent theatre.
+            {t("scan.ledeBefore")} <code className="break-all font-mono text-[12px]">example.gov.in</code> {t("scan.ledeAfter")}
           </>
         }
       />
       <form onSubmit={onSubmit} className="kv-card kv-rise flex flex-col gap-3">
         <label htmlFor="scan-target" className="kv-label">
-          Target
+          {t("scan.target")}
         </label>
         <div className="flex flex-col gap-2 sm:flex-row">
           <input
             id="scan-target"
             value={target}
             onChange={(e) => setTarget(e.target.value)}
-            placeholder="example.gov.in or https://example.gov.in/page"
-            className="kv-input min-w-0 flex-1"
+            placeholder={t("scan.placeholder")}
+            autoComplete="off"
+            spellCheck={false}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? "scan-target-error" : undefined}
+            className="kv-input min-w-0 flex-1 break-all"
           />
           <button type="submit" disabled={busy} className="kv-btn kv-btn-signal">
-            {busy ? "Starting..." : "Start scan"}
+            {busy ? t("common.starting") : t("scan.start")}
           </button>
         </div>
-        {error && <p className="text-[13px] text-signal">{error}</p>}
+        {error && (
+          <p id="scan-target-error" role="alert" className="break-words text-[13px] font-medium text-red-700">
+            {error}
+          </p>
+        )}
       </form>
     </div>
   );

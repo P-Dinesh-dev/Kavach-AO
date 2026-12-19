@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import AgentTheatre from "@/components/AgentTheatre";
 import { Notice, PageHead, Section } from "@/components/ui";
 import { errorMessage, getEvents } from "@/lib/api";
+import { LANG_TAGS, useLang, useT } from "@/lib/i18n";
 import type { Event } from "@/lib/types";
 
 const SPEEDS = [1, 4, 16] as const;
@@ -12,6 +13,8 @@ const SPEEDS = [1, 4, 16] as const;
 const MAX_GAP_MS = 5000;
 
 export default function ReplayPage() {
+  const t = useT();
+  const [lang] = useLang();
   const { id } = useParams<{ id: string }>();
   const [events, setEvents] = useState<Event[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -54,14 +57,14 @@ export default function ReplayPage() {
   return (
     <div className="space-y-6">
       <PageHead
-        eyebrow="Scan replay"
-        title="Replay"
-        lede="Step through the agents' events in the order they happened, at your own pace."
+        eyebrow={t("replay.eyebrow")}
+        title={t("replay.title")}
+        lede={t("replay.lede")}
         actions={<code className="kv-chip">{id}</code>}
       />
 
-      {error && <Notice>API offline or unreachable: {error}</Notice>}
-      {!error && events === null && <p className="text-sm text-mute">Loading events...</p>}
+      {error && <Notice>{t("common.apiOffline", { error })}</Notice>}
+      {!error && events === null && <p className="text-sm text-mute">{t("replay.loading")}</p>}
 
       {events && (
         <>
@@ -79,7 +82,7 @@ export default function ReplayPage() {
                 }}
                 className="kv-btn kv-btn-signal min-w-[112px]"
               >
-                {isPlaying ? "Pause" : finished ? "Replay again" : "Play"}
+                {isPlaying ? t("replay.pause") : finished ? t("replay.again") : t("replay.play")}
               </button>
               <button
                 type="button"
@@ -89,10 +92,10 @@ export default function ReplayPage() {
                 }}
                 className="kv-btn kv-btn-ghost"
               >
-                Reset
+                {t("replay.reset")}
               </button>
               <div className="flex items-center gap-1.5">
-                <span className="kv-label mr-1">Speed</span>
+                <span className="kv-label mr-1">{t("replay.speed")}</span>
                 {SPEEDS.map((s) => (
                   <button
                     key={s}
@@ -106,13 +109,13 @@ export default function ReplayPage() {
                 ))}
               </div>
               <span className="kv-label ml-auto">
-                {cursor} / {total} events
+                {t("replay.count", { cursor, total })}
               </span>
             </div>
             <div
               className="h-1.5 w-full overflow-hidden rounded-full bg-ink/10"
               role="progressbar"
-              aria-label="Replay progress"
+              aria-label={t("replay.progress")}
               aria-valuemin={0}
               aria-valuemax={total}
               aria-valuenow={cursor}
@@ -126,12 +129,12 @@ export default function ReplayPage() {
 
           <AgentTheatre scanId={id} events={shown} />
 
-          <Section label="Event log" title="Events">
+          <Section label={t("replay.logLabel")} title={t("replay.logTitle")}>
             <div className="kv-term max-h-72 overflow-y-auto">
-              {shown.length === 0 && <p className="text-mute-ink">Press play to start the replay.</p>}
+              {shown.length === 0 && <p className="text-mute-ink">{t("replay.pressPlay")}</p>}
               {shown.map((e) => (
                 <p key={e.id} className="break-words">
-                  <span className="text-mute-ink">{new Date(e.ts).toLocaleTimeString("en-GB", { hour12: false })}</span>{" "}
+                  <span className="text-mute-ink">{new Date(e.ts).toLocaleTimeString(LANG_TAGS[lang], { hour12: false })}</span>{" "}
                   <span className="text-signal">{e.agent}</span> {e.message}
                 </p>
               ))}

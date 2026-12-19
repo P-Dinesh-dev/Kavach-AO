@@ -3,16 +3,20 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Dist, Empty, Notice, PageHead, Row, Section, Spark, Stat, initials } from "@/components/ui";
 import { errorMessage } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
-import {
-  MEMORY_EXPLAINER,
-  getMemoryStats,
-  kindLabel,
-  searchMemory,
-  similarityText,
-  type MemoryItem,
-  type MemoryStats,
-} from "@/lib/memory";
+import { formatDateTimeIn, useLang, useT, type MessageKey, type TFunction } from "@/lib/i18n";
+import { getMemoryStats, kindLabel, searchMemory, type MemoryItem, type MemoryStats } from "@/lib/memory";
+
+// Names for the memory kinds (the three the API uses today); anything else is shown as it came.
+const KIND_KEYS: Record<string, MessageKey> = {
+  spam_page: "memory.kind.spamPage",
+  site_history: "memory.kind.siteHistory",
+  note: "memory.kind.note",
+};
+
+function kindName(t: TFunction, kind: string): string {
+  const key = KIND_KEYS[kind];
+  return key ? t(key) : kindLabel(kind);
+}
 
 type Loaded = { q: string; items: MemoryItem[] } | { q: string; error: string };
 
@@ -24,6 +28,8 @@ function countBySite(items: MemoryItem[]): number[] {
 }
 
 export default function MemoryPage() {
+  const t = useT();
+  const [lang] = useLang();
   const [stats, setStats] = useState<MemoryStats | null>(null);
   const [statsError, setStatsError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
@@ -75,48 +81,48 @@ export default function MemoryPage() {
 
   return (
     <div className="space-y-6">
-      <PageHead eyebrow="Memory" title="What the agents remember" lede={MEMORY_EXPLAINER} />
+      <PageHead eyebrow={t("memory.eyebrow")} title={t("memory.title")} lede={t("memory.explainer")} />
 
-      {statsError && <Notice>API offline or unreachable: {statsError}</Notice>}
+      {statsError && <Notice>{t("common.apiOffline", { error: statsError })}</Notice>}
 
       <div className="grid grid-cols-2 gap-3.5 md:grid-cols-3">
         <Stat
           tone="ink"
           className="col-span-2 md:col-span-2 md:row-span-2 md:min-h-[300px]"
-          label="Total memories"
+          label={t("memory.total")}
           value={stats?.total ?? "–"}
-          note={siteCounts.length > 0 ? "Memories per site in the list below, largest first" : undefined}
+          note={siteCounts.length > 0 ? t("memory.perSite") : undefined}
         >
           <Spark values={siteCounts} height={130} />
         </Stat>
-        <Stat label="Sites" value={stats?.subjects ?? "–"} className="col-span-2 md:col-span-1" />
+        <Stat label={t("memory.sites")} value={stats?.subjects ?? "–"} className="col-span-2 md:col-span-1" />
         <article className="kv-card col-span-2 flex flex-col gap-3 md:col-span-1">
           <div className="flex items-end justify-between gap-3">
-            <p className="kv-label">Kinds</p>
+            <p className="kv-label">{t("memory.kinds")}</p>
             <p className="kv-kpi">{stats ? kinds.length : "–"}</p>
           </div>
           {kinds.length === 0 ? (
-            <p className="text-[12.5px] text-mute">None yet</p>
+            <p className="text-[12.5px] text-mute">{t("memory.none")}</p>
           ) : (
-            <Dist rows={kinds.map(([kind, n]) => ({ label: kindLabel(kind), value: n, tone: "ink" as const }))} />
+            <Dist rows={kinds.map(([kind, n]) => ({ label: kindName(t, kind), value: n, tone: "ink" as const }))} />
           )}
         </article>
       </div>
 
       <form onSubmit={onSubmit} className="kv-card flex flex-wrap items-center gap-2">
         <label htmlFor="memory-query" className="sr-only">
-          Search memory
+          {t("memory.searchLabel")}
         </label>
         <input
           id="memory-query"
           type="search"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder="Describe a page or a site, for example a gambling redirect"
+          placeholder={t("memory.placeholder")}
           className="kv-input min-w-0 flex-1"
         />
         <button type="submit" className="kv-btn">
-          Search
+          {t("memory.search")}
         </button>
         {applied && (
           <button
@@ -127,21 +133,21 @@ export default function MemoryPage() {
             }}
             className="kv-btn kv-btn-ghost"
           >
-            Show most recent
+            {t("memory.showRecent")}
           </button>
         )}
       </form>
 
-      <Section label="Recall" title={applied ? `Most similar to "${applied}"` : "Most recent"}>
-        {current === null && <p className="text-[13px] text-mute">Loading...</p>}
-        {current && "error" in current && <Notice>API offline or unreachable: {current.error}</Notice>}
+      <Section label={t("memory.recall")} title={applied ? t("memory.similarTo", { query: applied }) : t("memory.recent")}>
+        {current === null && <p className="text-[13px] text-mute">{t("memory.loading")}</p>}
+        {current && "error" in current && <Notice>{t("common.apiOffline", { error: current.error })}</Notice>}
         {current && !("error" in current) && current.items.length === 0 && (
-          <Empty>{applied ? "Nothing similar has been remembered yet." : "Nothing has been remembered yet."}</Empty>
+          <Empty>{applied ? t("memory.nothingSimilar") : t("memory.nothing")}</Empty>
         )}
         {current && !("error" in current) && current.items.length > 0 && (
           <ul className="grid gap-3.5 lg:grid-cols-2">
             {current.items.map((m, i) => {
-              const sim = similarityText(m.score);
+              const sim = typeof m.score === "number" && Number.isFinite(m.score) ? t("memory.similar", { percent: Math.round(m.score * 100) }) : null;
               return (
                 <li key={m.id} className="flex flex-col gap-2">
                   <Row
@@ -151,7 +157,11 @@ export default function MemoryPage() {
                     figure={sim ?? undefined}
                     meta={
                       <span className="block whitespace-normal break-words">
-                        {`${kindLabel(m.kind)} · last seen ${formatDateTime(m.last_seen)} · seen ${m.hits} ${m.hits === 1 ? "time" : "times"}`}
+                        {t("memory.meta", {
+                          kind: kindName(t, m.kind),
+                          date: formatDateTimeIn(m.last_seen, lang),
+                          seen: m.hits === 1 ? t("memory.seenOne") : t("memory.seenMany", { count: m.hits }),
+                        })}
                       </span>
                     }
                   />

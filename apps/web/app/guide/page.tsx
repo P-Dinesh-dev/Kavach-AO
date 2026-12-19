@@ -1,10 +1,13 @@
+"use client";
+
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { PageHead, Section } from "@/components/ui";
+import { useT, type MessageKey, type TFunction } from "@/lib/i18n";
 
-// Public page. No data and no API calls, so it works logged out. Plain English for IT staff.
+// Public page. No data and no API calls, so it works logged out. Plain language for IT staff.
 
-function Term({ word, children }: { word: string; children: string }) {
+function Term({ word, children }: { word: string; children: ReactNode }) {
   return (
     <li className="text-[13px] leading-relaxed">
       <span className="font-semibold">{word}</span>: {children}
@@ -14,191 +17,169 @@ function Term({ word, children }: { word: string; children: string }) {
 
 function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
   return (
-    <section className="kv-card flex flex-col gap-3">
+    <section className="kv-card flex min-w-0 flex-col gap-3">
       <p className="kv-mid text-ink/20" aria-hidden="true">
         {String(n).padStart(2, "0")}
       </p>
       <div className="space-y-2.5">
-        <h2 className="kv-h3">{title}</h2>
+        <h3 className="kv-h3">{title}</h3>
         <div className="space-y-2.5 text-[13px] leading-relaxed text-mute">{children}</div>
       </div>
     </section>
   );
 }
 
+const GLOSSARY: readonly { word: MessageKey; key: MessageKey }[] = [
+  { word: "guide.wBackup", key: "guide.gBackup" },
+  { word: "guide.wCloaking", key: "guide.gCloaking" },
+  { word: "guide.wRedirect", key: "guide.gRedirect" },
+  { word: "guide.wConsole", key: "guide.gConsole" },
+  { word: "guide.wSitemap", key: "guide.gSitemap" },
+  { word: "guide.wNotFound", key: "guide.gNotFound" },
+];
+
+function stepsOf(t: TFunction): ReactNode[] {
+  return [
+    <Step key="1" n={1} title={t("guide.s1Title")}>
+      <p>{t("guide.s1a")}</p>
+      <p>{t("guide.s1b")}</p>
+    </Step>,
+
+    <Step key="2" n={2} title={t("guide.s2Title")}>
+      <ul className="list-disc space-y-2 pl-5">
+        <li>
+          {t("guide.s2a")}
+          <pre className="kv-term mt-2 max-w-full overflow-x-auto">site:yourdomain.gov.in</pre>
+          {t("guide.s2aLook")}
+        </li>
+        <li>{t("guide.s2b")}</li>
+        <li>{t("guide.s2c")}</li>
+      </ul>
+    </Step>,
+
+    <Step key="3" n={3} title={t("guide.s3Title")}>
+      <p>{t("guide.s3a")}</p>
+      <ul className="list-disc space-y-2 pl-5">
+        <li>
+          <span className="font-semibold">.htaccess</span>: {t("guide.s3htaccess")}
+        </li>
+        <li>
+          <span className="font-semibold">index.php</span> {t("guide.s3index")}
+        </li>
+        <li>
+          <span className="font-semibold">wp-config.php</span>: {t("guide.s3wp")}
+        </li>
+        <li>
+          <span className="font-semibold">{t("guide.s3unknownPhp")}</span> {t("guide.s3uploads")}
+        </li>
+        <li>
+          <span className="font-semibold">{t("guide.s3cron")}</span>
+          {t("guide.s3cronRest")}
+        </li>
+      </ul>
+      <p>{t("guide.s3note")}</p>
+    </Step>,
+
+    <Step key="4" n={4} title={t("guide.s4Title")}>
+      <p>
+        <span className="font-semibold">{t("guide.s4term")}</span> {t("guide.s4rest")}
+      </p>
+    </Step>,
+
+    <Step key="5" n={5} title={t("guide.s5Title")}>
+      <p>
+        <span className="font-semibold">{t("guide.s5cms")}</span> {t("guide.s5cmsRest")}
+      </p>
+      <p>
+        <span className="font-semibold">{t("guide.s5plugin")}</span> {t("guide.s5pluginRest")} {t("guide.s5rest")}
+      </p>
+    </Step>,
+
+    <Step key="6" n={6} title={t("guide.s6Title")}>
+      <p>{t("guide.s6a")}</p>
+      <ul className="list-disc space-y-2 pl-5">
+        <li>{t("guide.s6b1")}</li>
+        <li>
+          {t("guide.s6b2a")} <span className="font-semibold">{t("guide.s6b2term")}</span> {t("guide.s6b2b")}
+        </li>
+        <li>{t("guide.s6b3")}</li>
+      </ul>
+      <p>{t("guide.s6c")}</p>
+    </Step>,
+
+    <Step key="7" n={7} title={t("guide.s7Title")}>
+      <p>{t("guide.s7a")}</p>
+    </Step>,
+
+    <Step key="8" n={8} title={t("guide.s8Title")}>
+      <p>
+        {t("guide.s8a1")} <span className="font-semibold">{t("guide.s8term")}</span> {t("guide.s8a2")}
+      </p>
+      <p>{t("guide.s8b")}</p>
+    </Step>,
+
+    <Step key="9" n={9} title={t("guide.s9Title")}>
+      <p>{t("guide.s9a")}</p>
+      <p>
+        {t("guide.s9b1")}{" "}
+        <Link href="/check" className="kv-link">
+          {t("nav.check")}
+        </Link>{" "}
+        {t("guide.s9b2")}
+      </p>
+    </Step>,
+
+    <Step key="10" n={10} title={t("guide.s10Title")}>
+      <p>
+        {t("guide.s10a1")}{" "}
+        <a href="mailto:incident@cert-in.org.in" className="kv-link break-all">
+          incident@cert-in.org.in
+        </a>
+        {t("guide.s10a2")}
+      </p>
+      <p>{t("guide.s10b")}</p>
+    </Step>,
+  ];
+}
+
 export default function GuidePage() {
+  const t = useT();
   return (
     <div className="space-y-8">
-      <PageHead
-        eyebrow="Cleanup guide"
-        title="How to clean a hacked site"
-        lede="This guide is for IT staff at government offices, colleges and universities whose website has been hacked. Follow the steps in order. If you are not sure about a step, ask your web vendor or the national incident team before you change anything."
-      />
+      <PageHead eyebrow={t("guide.eyebrow")} title={t("guide.title")} lede={t("guide.lede")} />
 
-      <Section label="Know the signs" title="What these hacks usually look like">
+      <Section label={t("guide.signsLabel")} title={t("guide.signsTitle")}>
         <div className="kv-card-ink space-y-4">
           <ul className="space-y-4 text-[13px] leading-relaxed">
             <li>
-              <span className="kv-h3 mr-1 text-signal">Cloaking.</span>
-              The attacker shows a different page to different visitors. Google&apos;s search robot sees pages about
-              gambling or betting, but your staff and other visitors see a &quot;404 not found&quot; error. That is why the
-              site looks fine when you open it.
+              <span className="kv-h3 mr-1 text-signal">{t("guide.cloakingTitle")}</span>
+              {t("guide.cloakingBody")}
             </li>
             <li>
-              <span className="kv-h3 mr-1 text-signal">Redirects from Google.</span>
-              Some visitors who arrive from a Google search, often on a phone, are sent to a gambling site.
+              <span className="kv-h3 mr-1 text-signal">{t("guide.redirectTitle")}</span>
+              {t("guide.redirectBody")}
             </li>
             <li>
-              <span className="kv-h3 mr-1 text-signal">Planted text.</span>
-              Spam words and links are added to pages that you never wrote, often in hidden parts of the page.
+              <span className="kv-h3 mr-1 text-signal">{t("guide.plantedTitle")}</span>
+              {t("guide.plantedBody")}
             </li>
           </ul>
-          <p className="border-t border-line-ink pt-4 text-[13px] text-mute-ink">
-            Do not open the spam links. Copy their addresses into a note and report them instead.
-          </p>
+          <p className="border-t border-line-ink pt-4 text-[13px] text-mute-ink">{t("guide.doNotOpen")}</p>
         </div>
       </Section>
 
-      <Section label="Steps" title="Work through them in order">
-        <div className="grid gap-3.5 md:grid-cols-2">
-          <Step n={1} title="Take a backup first">
-            <p>
-              Copy the whole website and its database to a safe place, such as a separate drive or a backup service. Do
-              this before you change anything. If something goes wrong later, the backup lets you go back.
-            </p>
-            <p>A backup of a hacked site is still useful evidence. Keep it offline and do not put it back online.</p>
-          </Step>
-
-          <Step n={2} title="Find the spam">
-            <ul className="list-disc space-y-2 pl-5">
-              <li>
-                On Google, search for this operator, using your own domain:
-                <pre className="kv-term mt-2 overflow-x-auto">site:yourdomain.gov.in</pre>
-                Look for results with gambling, betting, casino or loan words that your site never used.
-              </li>
-              <li>
-                Open Google Search Console (a free Google tool for site owners). Check the list of owners and the list
-                of sitemaps for anything you do not recognise.
-              </li>
-              <li>Search Google for the words you found, with your domain name. This shows which pages are affected.</li>
-            </ul>
-          </Step>
-
-          <Step n={3} title="Look for changed files">
-            <p>
-              Attackers often change a few key files so that the spam comes back after a clean-up. Compare these with a
-              clean copy from your vendor or an earlier backup:
-            </p>
-            <ul className="list-disc space-y-2 pl-5">
-              <li>
-                <span className="font-semibold">.htaccess</span>: a settings file for the web server. Look for redirect
-                rules you did not write.
-              </li>
-              <li>
-                <span className="font-semibold">index.php</span> and other main page files in the site&apos;s top folder.
-              </li>
-              <li>
-                <span className="font-semibold">wp-config.php</span>: the main settings file of WordPress sites. Look for
-                code you do not recognise.
-              </li>
-              <li>
-                <span className="font-semibold">Unknown PHP files</span> inside upload folders. Uploads should hold
-                pictures and documents, not code.
-              </li>
-              <li>
-                <span className="font-semibold">Cron jobs</span>: scheduled tasks on the server that can put spam back.
-                Ask your hosting provider to list them.
-              </li>
-            </ul>
-            <p>Do not delete a file until you have saved a copy of it.</p>
-          </Step>
-
-          <Step n={4} title="Remove unknown admin users">
-            <p>
-              An <span className="font-semibold">admin user</span> is an account that can change everything on the site.
-              Open the user list in your site&apos;s control panel and delete any admin account that your team does not
-              know. Keep a list of the accounts you removed.
-            </p>
-          </Step>
-
-          <Step n={5} title="Update the CMS and plugins">
-            <p>
-              The <span className="font-semibold">CMS</span> (content management system) is the software that runs the
-              site, such as WordPress or Joomla. A <span className="font-semibold">plugin</span> is an add-on to it. Old
-              versions have known holes. Update the CMS and every plugin to the latest version, and delete the plugins
-              you do not use.
-            </p>
-          </Step>
-
-          <Step n={6} title="Change all passwords and keys">
-            <p>Change, in this order:</p>
-            <ul className="list-disc space-y-2 pl-5">
-              <li>Passwords for every admin, editor and hosting account.</li>
-              <li>
-                The database password, and the <span className="font-semibold">secret keys</span> in the settings file
-                (random codes the site uses to keep logins safe).
-              </li>
-              <li>FTP and SSH passwords (ways to upload and log in to the server).</li>
-            </ul>
-            <p>Use a long, unique password for each account. Do not reuse passwords across systems.</p>
-          </Step>
-
-          <Step n={7} title="Remove fake Search Console owners and sitemaps">
-            <p>
-              Attackers sometimes add their own owners in Search Console, or add a sitemap (a list of pages for Google)
-              that points to spam. Remove any owner and any sitemap you do not recognise. Keep only your own team.
-            </p>
-          </Step>
-
-          <Step n={8} title="Ask Google to remove the spam pages">
-            <p>
-              In Search Console, use the <span className="font-semibold">Removals</span> tool to ask Google to drop the
-              spam addresses from search results. Also use the URL inspection tool and ask for a new check of the clean
-              pages.
-            </p>
-            <p>
-              Removal can take days or weeks. Keep the spam pages returning a 404 or 410 (&quot;gone&quot;) error.
-            </p>
-          </Step>
-
-          <Step n={9} title="Ask Kavach to re-check the site">
-            <p>
-              Once the steps above are done, ask Kavach to check the site again. Your site is marked as cleaned only when
-              a full check finds no spam.
-            </p>
-            <p>
-              Kavach can check a single link on the{" "}
-              <Link href="/check" className="kv-link">
-                Check a link
-              </Link>{" "}
-              page. The watchlist page has a &quot;Re-check now&quot; button for sites that are already listed.
-            </p>
-          </Step>
-
-          <Step n={10} title="Report the incident to CERT-In">
-            <p>
-              CERT-In is India&apos;s national computer emergency response team. Report every hacked government or
-              education site to them so they can help and track the problem. Email{" "}
-              <a href="mailto:incident@cert-in.org.in" className="kv-link">
-                incident@cert-in.org.in
-              </a>
-              . Include the site address, the date you found the problem, the spam addresses, and what you have already
-              done.
-            </p>
-            <p>Keep a record of the date you reported it. You can mark that date on the Kavach watchlist.</p>
-          </Step>
-        </div>
+      <Section label={t("guide.stepsLabel")} title={t("guide.stepsTitle")}>
+        <div className="grid gap-3.5 md:grid-cols-2">{stepsOf(t)}</div>
       </Section>
 
-      <Section label="Glossary" title="Words used in this guide">
+      <Section label={t("guide.glossaryLabel")} title={t("guide.glossaryTitle")}>
         <div className="kv-card md:p-6">
           <ul className="grid gap-x-8 gap-y-3 md:grid-cols-2">
-            <Term word="Backup">a saved copy of the site and its database.</Term>
-            <Term word="Cloaking">showing different pages to search robots and to people.</Term>
-            <Term word="Redirect">sending a visitor from one address to another without them choosing it.</Term>
-            <Term word="Search Console">a free Google tool that shows how Google sees your site.</Term>
-            <Term word="Sitemap">a list of pages on your site, given to Google to help it find them.</Term>
-            <Term word="404 error">the page does not exist.</Term>
+            {GLOSSARY.map((g) => (
+              <Term key={g.word} word={t(g.word)}>
+                {t(g.key)}
+              </Term>
+            ))}
           </ul>
         </div>
       </Section>

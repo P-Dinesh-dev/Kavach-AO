@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Empty, Notice, PageHead, Ring, Row, Section, initials } from "@/components/ui";
 import { errorMessage, getLookalikes } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTimeIn, useLang, useT } from "@/lib/i18n";
 import { cleanDomain, similarityPercent, startTwins } from "@/lib/twins";
 import type { LookalikeRow } from "@/lib/types";
 
@@ -15,6 +15,8 @@ function isLikelyPhishing(r: LookalikeRow): boolean {
 }
 
 export default function TwinsPage() {
+  const t = useT();
+  const [lang] = useLang();
   const [rows, setRows] = useState<LookalikeRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [domain, setDomain] = useState("");
@@ -49,7 +51,7 @@ export default function TwinsPage() {
     e.preventDefault();
     const host = cleanDomain(domain);
     if (!host) {
-      setFormError("Enter a domain, for example example.gov.in.");
+      setFormError(t("twins.needDomain"));
       return;
     }
     setBusy(true);
@@ -67,64 +69,67 @@ export default function TwinsPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <PageHead
-        eyebrow="Lookalikes"
-        title="Domains copying official sites"
-        lede="Look-alike domains copy an official site’s name to fool people."
-      />
+    <div className="min-w-0 space-y-6">
+      <PageHead eyebrow={t("twins.eyebrow")} title={t("twins.title")} lede={t("twins.lede")} />
 
       <form onSubmit={onSubmit} className="kv-card kv-rise grid gap-3 md:grid-cols-[1fr_auto] md:items-end">
-        <label className="block space-y-2">
-          <span className="kv-label block">Check look-alikes for a site</span>
+        <label className="block min-w-0 space-y-2">
+          <span className="kv-label block">{t("twins.formLabel")}</span>
           <input
             value={domain}
             onChange={(e) => setDomain(e.target.value)}
             placeholder="example.gov.in"
-            className="kv-input font-mono"
+            className="kv-input min-w-0 break-all font-mono"
           />
         </label>
         <button type="submit" disabled={busy} className="kv-btn kv-btn-signal">
-          {busy ? "Starting..." : "Start Twin Hunter"}
+          {busy ? t("twins.starting") : t("twins.start")}
         </button>
         {formError && <p className="text-[13px] text-signal md:col-span-2">{formError}</p>}
         {scanId && (
           <p className="text-[13px] text-ok md:col-span-2">
-            Started. <Link href={`/scan/${encodeURIComponent(scanId)}`} className="kv-link">Follow the run</Link>.
+            {t("twins.started")}{" "}
+            <Link href={`/scan/${encodeURIComponent(scanId)}`} className="kv-link">
+              {t("twins.follow")}
+            </Link>
           </p>
         )}
       </form>
 
       <Section
-        label="Results"
-        title="Found so far"
+        label={t("twins.resultsLabel")}
+        title={t("twins.resultsTitle")}
         aside={
           <button type="button" onClick={() => void loadRows()} className="kv-btn kv-btn-ghost kv-btn-sm">
-            Refresh
+            {t("twins.refresh")}
           </button>
         }
       >
-        {error && <Notice>API offline or unreachable: {error}</Notice>}
-        {!error && rows === null && <p className="kv-label">Loading...</p>}
-        {rows && rows.length === 0 && <Empty>No look-alike domains found yet.</Empty>}
+        {error && <Notice>{t("common.apiOffline", { error })}</Notice>}
+        {!error && rows === null && <p className="kv-label">{t("twins.loading")}</p>}
+        {rows && rows.length === 0 && <Empty>{t("twins.empty")}</Empty>}
 
         {rows && rows.length > 0 && (
-          <ul className="flex flex-col gap-2">
+          <ul className="flex min-w-0 flex-col gap-2">
             {rows.map((r) => {
               const likely = isLikelyPhishing(r);
               const score = typeof r.similarity === "number" ? similarityPercent(r.similarity) : null;
+              const age =
+                r.age_days == null
+                  ? t("twins.ageUnknown")
+                  : r.age_days === 1
+                    ? t("twins.dayOne")
+                    : t("twins.dayMany", { count: r.age_days });
               return (
-                <li key={r.domain} className="space-y-1.5">
+                <li key={r.domain} className="min-w-0 space-y-1.5">
                   <Row
                     avatar={initials(r.domain)}
                     title={r.domain}
-                    meta={`RESEMBLES ${r.resembles} · ${
-                      r.age_days == null ? "age -" : `${r.age_days} day${r.age_days === 1 ? "" : "s"} old`
-                    }`}
+                    meta={`${t("twins.resembles", { domain: r.resembles })} · ${age}`}
                     figure={score === null ? "-" : <Ring value={score} size={48} label={`${score}%`} />}
-                    sub={`first seen ${formatDateTime(r.first_seen)}`}
+                    sub={t("twins.firstSeen", { date: formatDateTimeIn(r.first_seen, lang) })}
                   />
-                  <p className={`px-3 text-[13px] ${likely ? "font-medium text-signal" : "text-mute"}`}>
+                  <p className={`break-words px-3 text-[13px] ${likely ? "font-medium text-signal" : "text-mute"}`}>
                     {r.verdict || "-"}
                   </p>
                 </li>

@@ -1,23 +1,23 @@
+"use client";
+
 import type { ConnectionStatus } from "@/lib/api";
 import { API } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 import { Notice, Pulse } from "@/components/ui";
 
 export default function ApiBanner({ status }: { status: ConnectionStatus }) {
+  const t = useT();
   if (status === "open") return null;
   if (status === "finished") {
-    return <p className="kv-chip">Scan finished. Showing the full recording.</p>;
+    return <p className="kv-chip">{t("apiBanner.finished")}</p>;
   }
   if (status === "closed") {
-    return (
-      <Notice>
-        API offline ({API}). Retrying the live connection every few seconds. The page still works.
-      </Notice>
-    );
+    return <Notice>{t("apiBanner.offline", { api: API })}</Notice>;
   }
   return (
     <p className="kv-chip">
       <Pulse />
-      Connecting to live feed...
+      {t("apiBanner.connecting")}
     </p>
   );
 }

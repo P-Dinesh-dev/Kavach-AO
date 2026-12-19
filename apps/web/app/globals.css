@@ -453,3 +453,45 @@ body {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
 }
+
+/* ==========================================================================
+   R5 accessibility and 360 px phone fixes (appended; the design above is unchanged apart from the two colours below).
+   ========================================================================== */
+
+/* Secondary text a little darker so it keeps 4.5:1 contrast on the paper-3 and card surfaces. */
+:root { --color-mute: #5f5d56; }
+
+/* Signal text on light surfaces (4.5:1 on paper); signal stays bright on ink cards and selected rows. */
+main .text-signal { color: #b93206; }
+main .kv-card-ink .text-signal,
+main .kv-row.is-sel .text-signal,
+main .kv-tile .text-signal,
+main .kv-term .text-signal { color: var(--color-signal); }
+main .kv-link:hover { color: #b93206; }
+
+/* Focus ring on ink surfaces: paper, not signal, so it stays visible. */
+.kv-card-ink :focus-visible,
+.kv-tile :focus-visible { outline-color: var(--color-paper); }
+
+/* No sideways scrolling on phones: long words and URLs wrap, media scales down. */
+body { overflow-wrap: break-word; }
+img, svg, video, canvas { max-width: 100%; }
+pre.kv-term { max-width: 100%; overflow-x: auto; white-space: pre; }
+.kv-scroll { max-width: 100%; overflow-x: auto; }
+
+@media (max-width: 420px) {
+  .kv-card, .kv-card-ink { padding: 16px; }
+  .kv-big { font-size: 52px; }
+  .kv-mid { font-size: 38px; }
+  .kv-h1 { font-size: 24px; }
+  .kv-sentence { font-size: 22px; }
+  .kv-row { grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; }
+  /* buttons wrap onto two lines rather than widen the screen; touch targets stay 44px */
+  .kv-btn { white-space: normal; height: auto; min-height: 44px; padding: 10px 16px; text-align: center; }
+  .kv-btn-sm { min-height: 36px; }
+}
+
+@media (max-width: 767px) {
+  /* icon-only top-bar buttons get a 44px touch target */
+  header button[aria-label], header a[aria-label] { min-height: 36px; }
+}

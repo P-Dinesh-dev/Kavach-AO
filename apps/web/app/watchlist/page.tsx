@@ -6,10 +6,12 @@ import { LevelBadge } from "@/components/Badges";
 import OwnershipPanel from "@/components/OwnershipPanel";
 import { Empty, Notice, PageHead, Ring, Row, Spark, Stat, initials } from "@/components/ui";
 import { errorMessage } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTimeIn, useLang, useT } from "@/lib/i18n";
 import { listWatchRows, recheckDomain, setReported, type WatchRow } from "@/lib/watchlist";
 
 function WatchRowView({ row, onChange }: { row: WatchRow; onChange: (r: WatchRow) => void }) {
+  const t = useT();
+  const [lang] = useLang();
   const [busy, setBusy] = useState<"report" | "recheck" | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [scanId, setScanId] = useState<string | null>(null);
@@ -50,10 +52,10 @@ function WatchRowView({ row, onChange }: { row: WatchRow; onChange: (r: WatchRow
         <Row
           avatar={initials(row.domain)}
           title={row.domain}
-          meta={`LAST SCAN · ${formatDateTime(row.last_scan)}`}
+          meta={t("watchlist.lastScan", { date: formatDateTimeIn(row.last_scan, lang) })}
           figure={
             <span className="flex items-center gap-2">
-              <span className="kv-label">Risk</span>
+              <span className="kv-label">{t("watchlist.risk")}</span>
               <Ring value={row.risk_score ?? 0} size={48} label={row.risk_score ?? "-"} />
             </span>
           }
@@ -61,21 +63,21 @@ function WatchRowView({ row, onChange }: { row: WatchRow; onChange: (r: WatchRow
 
         <div className="flex flex-wrap items-center gap-2">
           <LevelBadge level={row.level} />
-          {row.verified_owner && <span className="kv-chip text-ok">Owner: verified</span>}
+          {row.verified_owner && <span className="kv-chip text-ok">{t("watchlist.ownerVerified")}</span>}
         </div>
 
         <div className="space-y-2">
           <p className="text-[14px] leading-relaxed text-ink">{row.headline ?? ""}</p>
           {cleanOnRecheck && (
             <p className="text-[12.5px] text-ok">
-              Clean on re-check
+              {t("watchlist.cleanOnRecheck")}
               {row.notes ? <span className="block text-mute">{row.notes}</span> : null}
             </p>
           )}
           <p className="text-[12.5px] text-mute">
             {row.scan_id ? (
               <Link href={`/scan/${encodeURIComponent(row.scan_id)}/verdict`} className="kv-link">
-                verdict
+                {t("watchlist.verdict")}
               </Link>
             ) : (
               "-"
@@ -87,14 +89,14 @@ function WatchRowView({ row, onChange }: { row: WatchRow; onChange: (r: WatchRow
           {/* Reporting to CERT-In */}
           {reportedOn ? (
             <span className="flex flex-wrap items-center gap-2 text-[12.5px] text-mute">
-              Reported on {reportedOn}
+              {t("watchlist.reportedOn", { date: formatDateTimeIn(reportedOn, lang) })}
               <button
                 type="button"
                 onClick={() => onReport(false)}
                 disabled={busy !== null}
                 className="kv-btn kv-btn-ghost kv-btn-sm"
               >
-                Undo
+                {t("watchlist.undo")}
               </button>
             </span>
           ) : (
@@ -104,14 +106,14 @@ function WatchRowView({ row, onChange }: { row: WatchRow; onChange: (r: WatchRow
               disabled={busy !== null}
               className="kv-btn kv-btn-ghost kv-btn-sm"
             >
-              {busy === "report" ? "Saving..." : "Mark as reported"}
+              {busy === "report" ? t("watchlist.saving") : t("watchlist.markReported")}
             </button>
           )}
 
           {/* Re-check */}
           {scanId ? (
             <Link href={`/scan/${encodeURIComponent(scanId)}`} className="kv-btn kv-btn-ghost kv-btn-sm">
-              Scan started
+              {t("watchlist.scanStarted")}
             </Link>
           ) : (
             <button
@@ -120,7 +122,7 @@ function WatchRowView({ row, onChange }: { row: WatchRow; onChange: (r: WatchRow
               disabled={busy !== null}
               className="kv-btn kv-btn-ghost kv-btn-sm"
             >
-              {busy === "recheck" ? "Starting..." : "Re-check now"}
+              {busy === "recheck" ? t("watchlist.starting") : t("watchlist.recheck")}
             </button>
           )}
 
@@ -132,15 +134,15 @@ function WatchRowView({ row, onChange }: { row: WatchRow; onChange: (r: WatchRow
               aria-expanded={showOwner}
               className="kv-btn kv-btn-ghost kv-btn-sm"
             >
-              {showOwner ? "Hide owner verification" : "Owner verification"}
+              {showOwner ? t("watchlist.hideOwner") : t("watchlist.owner")}
             </button>
           )}
         </div>
 
         <p className="text-[12.5px] text-mute">
-          Cleaned?{" "}
+          {t("watchlist.cleaned")}{" "}
           <Link href="/guide" className="kv-link">
-            See how to clean a hacked site
+            {t("watchlist.cleanGuide")}
           </Link>
         </p>
 
@@ -155,6 +157,7 @@ function WatchRowView({ row, onChange }: { row: WatchRow; onChange: (r: WatchRow
 }
 
 export default function WatchlistPage() {
+  const t = useT();
   const [items, setItems] = useState<WatchRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -183,14 +186,14 @@ export default function WatchlistPage() {
   return (
     <div className="space-y-6">
       <PageHead
-        eyebrow="Watchlist"
-        title="Red sites, kept for follow-up"
-        lede="Sites confirmed as red, kept for follow-up. Mark a site as reported once you have told its IT team or CERT-In, then re-check it after cleaning."
+        eyebrow={t("watchlist.eyebrow")}
+        title={t("watchlist.title")}
+        lede={t("watchlist.lede")}
       />
 
-      {error && <Notice>API offline or unreachable: {error}</Notice>}
-      {!error && items === null && <p className="kv-label">Loading...</p>}
-      {items && items.length === 0 && <Empty>The watchlist is empty.</Empty>}
+      {error && <Notice>{t("common.apiOffline", { error })}</Notice>}
+      {!error && items === null && <p className="kv-label">{t("watchlist.loading")}</p>}
+      {items && items.length === 0 && <Empty>{t("watchlist.empty")}</Empty>}
 
       {items && items.length > 0 && (
         <>
@@ -198,14 +201,14 @@ export default function WatchlistPage() {
             <Stat
               tone="ink"
               className="md:col-span-2 md:min-h-[190px]"
-              label="Sites watched"
+              label={t("watchlist.sitesWatched")}
               value={items.length}
-              note="risk score per site"
+              note={t("watchlist.sitesNote")}
             >
               <Spark values={items.map((r) => r.risk_score ?? 0)} height={110} />
             </Stat>
-            <Stat label="Reported" value={reportedCount} note="marked as reported" />
-            <Stat label="Red" value={redCount} tone={redCount > 0 ? "signal" : "light"} note="confirmed red" />
+            <Stat label={t("watchlist.reported")} value={reportedCount} note={t("watchlist.reportedNote")} />
+            <Stat label={t("watchlist.red")} value={redCount} tone={redCount > 0 ? "signal" : "light"} note={t("watchlist.redNote")} />
           </div>
 
           <div className="grid gap-3.5 lg:grid-cols-2">

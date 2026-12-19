@@ -2,11 +2,11 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import IndiaMapClient from "@/components/IndiaMapClient";
 import { AvatarStack, Bars, Dist, Notice, PageHead, Pulse, Ring, Row, Spark, Stat, Switch, initials } from "@/components/ui";
 import { errorMessage, getRegions, getStats, getTimeseries, listScans, startHunt } from "@/lib/api";
-import { formatDateTime, timeAgo } from "@/lib/format";
+import { formatDateIn, formatDateTimeIn, levelName, relativeTime, statusName, useLang, useT, type Lang, type TFunction } from "@/lib/i18n";
 import { byState, UNKNOWN_STATE } from "@/lib/health";
 import { startSweep } from "@/lib/sweeps";
 import type { Level, RegionRow, Scan, Stats, TimeseriesPoint } from "@/lib/types";
@@ -41,11 +41,24 @@ function levelRows(value: unknown): [string, number][] {
   });
 }
 
-const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const LEVEL_TONE = { red: "signal", amber: "gold", green: "ok", unknown: "ink" } as const;
+
+/** "scan" or "hunt" in the current language; other kinds are shown as the API sends them. */
+function kindName(t: TFunction, kind: string): string {
+  if (kind === "scan") return t("common.kind.scan");
+  if (kind === "hunt") return t("common.kind.hunt");
+  return kind;
+}
+
+/** Level label for a scan: its translated level, or "no verdict" when there is none. */
+function scanLevel(t: TFunction, level: string | null | undefined): string {
+  return level ? levelName(t, level) : t("common.noVerdict");
+}
 
 /** The reference "overview" bento: ink hero with a sparkline, status, next up, queue, distribution, week. */
 function Overview({ stats, scans, series }: { stats: Stats; scans: Scan[]; series: TimeseriesPoint[] }) {
+  const t = useT();
+  const [lang] = useLang();
   const totalScans = asCount(stats.total_scans);
   const watchlistCount = asCount(stats.watchlist_count);
   const byLevel = levelRows(stats.by_level);
@@ -60,7 +73,7 @@ function Overview({ stats, scans, series }: { stats: Stats; scans: Scan[]; serie
   // Scans per day for the last 7 days; today is the hot bar.
   const week = series.slice(-7);
   const weekVals = week.map((p) => p.red + p.amber + p.green + p.unknown);
-  const weekLabels = week.map((p) => DAY[new Date(`${p.date}T00:00:00`).getDay()] ?? p.date.slice(5));
+  const weekLabels = week.map((p) => formatDateIn(new Date(`${p.date}T00:00:00`), lang, { weekday: "short" }));
 
   const running = scans.find((s) => s.status === "running");
   const latest = running ?? scans[0];
@@ -71,92 +84,93 @@ function Overview({ stats, scans, series }: { stats: Stats; scans: Scan[]; serie
       <Stat
         tone="ink"
         className="md:col-span-2 md:row-span-2 md:min-h-[394px]"
-        label={`Red verdicts · ${new Date().toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}`}
+        label={t("home.redVerdicts", {
+          date: formatDateIn(new Date(), lang, { weekday: "short", day: "numeric", month: "short" }),
+        })}
         value={red}
-        note={
-          <>
-            <span className="text-signal">▲ {added}</span> red or amber in the last 7 days · {amber} amber ·{" "}
-            {totalScans ?? 0} scans in all
-          </>
-        }
+        note={t("home.heroNote", { added, amber, total: totalScans ?? 0 })}
       >
         <Spark values={spark} height={150} />
       </Stat>
 
       <article className="kv-card flex flex-col">
-        <p className="kv-label">Agents</p>
+        <p className="kv-label">{t("home.agents")}</p>
         <div className="mt-[18px] flex items-center gap-4">
           <Switch on={Boolean(running)} />
-          {running ? <Pulse /> : <span className="h-2.5 w-2.5 rounded-full bg-ink/20" />}
+          {running ? <Pulse /> : <span className="h-2.5 w-2.5 rounded-full bg-ink/20" aria-hidden="true" />}
         </div>
-        <p className="mt-1.5 text-[13px] text-mute">
-          {running ? "A scan is running right now" : "Idle · ready for a hunt or a sweep"}
-        </p>
-        <p className="kv-label mt-auto pt-3">Last scan · {formatDateTime(scans[0]?.started)}</p>
+        <p className="mt-1.5 text-[13px] text-mute">{running ? t("home.agentsRunning") : t("home.agentsIdle")}</p>
+        <p className="kv-label mt-auto pt-3">{t("home.lastScan", { date: formatDateTimeIn(scans[0]?.started, lang) })}</p>
       </article>
 
       <article className="kv-card flex flex-col">
-        <p className="kv-label">{running ? "Running now" : "Latest scan"}</p>
+        <p className="kv-label">{running ? t("home.runningNow") : t("home.latestScan")}</p>
         {latest ? (
           <>
             <p className="kv-h3 mt-3 break-all !text-[20px]">{latest.target || latest.domain}</p>
             <p className="mt-1.5 text-[13px] text-mute">
-              {latest.kind} · {latest.level ?? "no verdict"}
-              {latest.risk_score != null ? ` · risk ${latest.risk_score}` : ""}
+              {kindName(t, latest.kind)} · {scanLevel(t, latest.level)}
+              {latest.risk_score != null ? ` · ${t("home.risk", { risk: latest.risk_score })}` : ""}
             </p>
             <Link
               href={`/scan/${encodeURIComponent(latest.id)}`}
               className="mt-auto pt-3 font-mono text-[13px] tracking-[0.02em] text-signal tabular-nums hover:underline"
             >
-              {timeAgo(latest.started)} ago · open theatre →
+              {t("home.openTheatre", { time: relativeTime(latest.started, t) })}
             </Link>
           </>
         ) : (
-          <p className="mt-3 text-[13px] text-mute">No scans yet.</p>
+          <p className="mt-3 text-[13px] text-mute">{t("home.noScans")}</p>
         )}
       </article>
 
       <article className="kv-card flex flex-col">
-        <p className="kv-label">Watchlist</p>
+        <p className="kv-label">{t("home.watchlist")}</p>
         <div className="mt-auto flex items-end justify-between pt-3">
           <p className="kv-mid">
-            {watchlistCount ?? "-"} <small className="font-sans text-[14px] text-mute [font-variation-settings:normal]">sites</small>
+            {watchlistCount ?? "-"} <small className="font-sans text-[14px] text-mute [font-variation-settings:normal]">{t("home.sites")}</small>
           </p>
           <AvatarStack items={redScans.map((s) => initials(s.domain || s.target))} />
         </div>
         <ul className="mt-3 space-y-1.5">
           {redScans.map((s) => (
             <li key={s.id} className="flex justify-between gap-3 text-[12.5px]">
-              <span className="truncate">{s.domain || s.target}</span>
-              <em className="font-mono text-[10px] not-italic uppercase tracking-[0.08em] text-mute">{timeAgo(s.started)}</em>
+              <span className="min-w-0 truncate">{s.domain || s.target}</span>
+              <em className="flex-none font-mono text-[10px] not-italic uppercase tracking-[0.08em] text-mute">
+                {relativeTime(s.started, t)}
+              </em>
             </li>
           ))}
         </ul>
       </article>
 
       <article className="kv-card flex flex-col">
-        <p className="kv-label">By level</p>
+        <p className="kv-label">{t("home.byLevel")}</p>
         <p className="kv-mid mt-3 flex items-center gap-2">
-          {totalScans ?? "-"} <small className="font-sans text-[14px] text-mute [font-variation-settings:normal]">scans</small>
+          {totalScans ?? "-"} <small className="font-sans text-[14px] text-mute [font-variation-settings:normal]">{t("home.scans")}</small>
         </p>
         <div className="mt-auto pt-3">
           <Dist
-            rows={byLevel.map(([l, n]) => ({ label: l, value: n, tone: isLevel(l) ? LEVEL_TONE[l] : "ink" }))}
+            rows={byLevel.map(([l, n]) => ({
+              label: isLevel(l) ? levelName(t, l) : l,
+              value: n,
+              tone: isLevel(l) ? LEVEL_TONE[l] : "ink",
+            }))}
           />
         </div>
       </article>
 
       <article className="kv-card flex flex-col">
-        <p className="kv-label">This week</p>
+        <p className="kv-label">{t("home.thisWeek")}</p>
         <p className="kv-mid mt-3">
           {weekVals.reduce((a, b) => a + b, 0)}{" "}
-          <small className="font-sans text-[14px] text-mute [font-variation-settings:normal]">scans</small>
+          <small className="font-sans text-[14px] text-mute [font-variation-settings:normal]">{t("home.scans")}</small>
         </p>
         <div className="mt-auto pt-3">
           {weekVals.length > 0 ? (
             <Bars values={weekVals} labels={weekLabels} hot={weekVals.length - 1} />
           ) : (
-            <p className="text-[12.5px] text-mute">No scans this week.</p>
+            <p className="text-[12.5px] text-mute">{t("home.noScansWeek")}</p>
           )}
         </div>
       </article>
@@ -165,27 +179,35 @@ function Overview({ stats, scans, series }: { stats: Stats; scans: Scan[]; serie
 }
 
 function SuffixCard({ stats }: { stats: Stats }) {
+  const t = useT();
   const bySuffix = countEntries(stats.by_suffix).sort((a, b) => b[1] - a[1]);
   return (
     <article className="kv-card flex flex-col">
-      <p className="kv-label">Domains by suffix</p>
+      <p className="kv-label">{t("home.suffixes")}</p>
       {bySuffix.length === 0 ? (
-        <p className="mt-3 text-[13px] text-mute">No domains yet.</p>
+        <p className="mt-3 text-[13px] text-mute">{t("home.noDomains")}</p>
       ) : (
-        <div className="mt-4 flex flex-wrap gap-2">
+        <ul className="mt-4 flex flex-wrap gap-2">
           {bySuffix.map(([suffix, count]) => (
-            <span key={suffix} className="kv-chip">
+            <li key={suffix} className="kv-chip">
               {suffix}
               <b className="font-display [font-variation-settings:'wght'_750,'wdth'_100]">{count}</b>
-            </span>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
     </article>
   );
 }
 
+/** Scan row meta line: "scan · done · 12 Dec, 10:14" in the current language. */
+function rowMeta(t: TFunction, lang: Lang, s: Scan): string {
+  return t("home.rowMeta", { kind: kindName(t, s.kind), status: statusName(t, s.status), date: formatDateTimeIn(s.started, lang) });
+}
+
 export default function HuntPage() {
+  const t = useT();
+  const [lang] = useLang();
   const router = useRouter();
   const [scans, setScans] = useState<Scan[]>([]);
   const [stats, setStats] = useState<Stats>({});
@@ -301,35 +323,41 @@ export default function HuntPage() {
     }
   }
 
+  let sweepNotice: ReactNode = null;
+  if (sweepMessage && "scanId" in sweepMessage) {
+    sweepNotice = (
+      <Notice tone="info">
+        {t("home.sweepStarted")}{" "}
+        <Link href={`/scan/${encodeURIComponent(sweepMessage.scanId)}`} className="kv-link">
+          {t("home.openIt")}
+        </Link>
+      </Notice>
+    );
+  } else if (sweepMessage && "error" in sweepMessage) {
+    sweepNotice = <Notice>{sweepMessage.error}</Notice>;
+  }
+
   return (
     <div className="space-y-6">
       <PageHead
-        eyebrow="Hunt · overview"
-        title="Find hacked official sites"
-        accent="Sweep the sitemaps, then send the browsers in."
+        eyebrow={t("home.eyebrow")}
+        title={t("home.title")}
+        accent={t("home.accent")}
         actions={
           <>
             <button type="button" onClick={onSweep} disabled={sweeping} className="kv-btn kv-btn-ghost">
-              {sweeping ? "Sweeping..." : "Sweep sitemaps (free)"}
+              {sweeping ? t("common.sweeping") : t("home.sweep")}
             </button>
             <a href="#hunt" className="kv-btn kv-btn-signal">
-              New hunt
+              {t("home.newHunt")}
             </a>
           </>
         }
       />
-      {sweepMessage && "scanId" in sweepMessage && (
-        <Notice tone="info">
-          Sweep started.{" "}
-          <Link href={`/scan/${encodeURIComponent(sweepMessage.scanId)}`} className="kv-link">
-            Open it
-          </Link>
-        </Notice>
-      )}
-      {sweepMessage && "error" in sweepMessage && <Notice>{sweepMessage.error}</Notice>}
+      {sweepNotice}
 
       {loadError ? (
-        <Notice>API offline or unreachable: {loadError}</Notice>
+        <Notice>{t("common.apiOffline", { error: loadError })}</Notice>
       ) : (
         <div className="kv-rise">
           <Overview stats={stats} scans={scans} series={series} />
@@ -339,28 +367,26 @@ export default function HuntPage() {
       <div className="grid gap-3.5 lg:grid-cols-3">
         <form id="hunt" onSubmit={onStart} className="kv-card kv-rise flex flex-col gap-4 lg:col-span-2">
           <div className="flex items-start justify-between gap-4">
-            <div>
-              <p className="kv-label">New hunt</p>
-              <p className="kv-h2 mt-2">Search Google for suspicious official pages</p>
-              <p className="mt-1.5 text-[13px] text-mute">
-                Searches for suspicious official-looking pages, then checks the top suspects in live browsers.
-              </p>
+            <div className="min-w-0">
+              <p className="kv-label">{t("home.newHuntLabel")}</p>
+              <p className="kv-h2 mt-2">{t("home.searchTitle")}</p>
+              <p className="mt-1.5 text-[13px] text-mute">{t("home.searchLede")}</p>
             </div>
             <Ring value={Math.min(100, maxQueries)} label={maxQueries} />
           </div>
           <div className="grid gap-3 md:grid-cols-[1fr_140px]">
-            <label className="block space-y-1.5">
-              <span className="kv-label block">Seeds (optional, one per line)</span>
+            <label className="block min-w-0 space-y-1.5">
+              <span className="kv-label block">{t("home.seeds")}</span>
               <textarea
                 value={seeds}
                 onChange={(e) => setSeeds(e.target.value)}
                 rows={3}
                 className="kv-input font-mono"
-                placeholder="leave empty for default seeds"
+                placeholder={t("home.seedsPlaceholder")}
               />
             </label>
             <label className="block space-y-1.5">
-              <span className="kv-label block">Max queries</span>
+              <span className="kv-label block">{t("home.maxQueries")}</span>
               <input
                 type="number"
                 min={1}
@@ -373,33 +399,31 @@ export default function HuntPage() {
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <button type="submit" disabled={busy} className="kv-btn kv-btn-signal">
-              {busy ? "Starting..." : "Start hunt"}
+              {busy ? t("common.starting") : t("home.startHunt")}
             </button>
-            <p className="font-mono text-[10px] uppercase tracking-[0.1em] text-mute">
-              Each query uses one search from the monthly quota · sweeps use none
-            </p>
+            <p className="font-mono text-[10px] uppercase tracking-[0.1em] text-mute">{t("home.quota")}</p>
           </div>
-          {startError && <p className="text-[13px] text-signal">{startError}</p>}
+          {startError && <p role="alert" className="break-words text-[13px] font-medium text-red-700">{startError}</p>}
         </form>
         <SuffixCard stats={stats} />
       </div>
 
       <div className="grid gap-3.5 lg:grid-cols-[1.1fr_1fr]">
-        <section className="kv-card kv-rise flex flex-col gap-3">
-          <div className="flex items-center justify-between">
-            <p className="kv-label">India map</p>
-            <p className="kv-label">{mapPoints.length} states</p>
+        <section className="kv-card kv-rise flex min-w-0 flex-col gap-3">
+          <div className="flex items-center justify-between gap-3">
+            <p className="kv-label">{t("home.indiaMap")}</p>
+            <p className="kv-label">{t("home.states", { count: mapPoints.length })}</p>
           </div>
           <IndiaMapClient points={mapPoints} height={420} />
         </section>
 
-        <section className="kv-card kv-rise flex min-h-0 flex-col">
-          <header className="mb-3.5 flex items-center justify-between">
-            <p className="kv-label">Recent scans · {scans.length}</p>
-            <p className="kv-label">Newest first</p>
+        <section className="kv-card kv-rise flex min-h-0 min-w-0 flex-col">
+          <header className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+            <p className="kv-label">{t("home.recentScans", { count: scans.length })}</p>
+            <p className="kv-label">{t("home.newestFirst")}</p>
           </header>
           {scans.length === 0 ? (
-            <p className="text-[13px] text-mute">No scans yet.</p>
+            <p className="text-[13px] text-mute">{t("home.noScans")}</p>
           ) : (
             <ul className="-mr-2 flex max-h-[520px] flex-col gap-2 overflow-y-auto pr-2">
               {scans.map((s, i) => (
@@ -409,7 +433,7 @@ export default function HuntPage() {
                     selected={i === 0}
                     avatar={initials(s.domain || s.target)}
                     title={s.target || s.domain}
-                    meta={`${s.kind} · ${s.status} · ${formatDateTime(s.started)}`}
+                    meta={rowMeta(t, lang, s)}
                     figure={
                       s.risk_score != null ? (
                         <span className={s.level === "red" ? "text-signal" : ""}>{s.risk_score}</span>
@@ -417,14 +441,17 @@ export default function HuntPage() {
                         "-"
                       )
                     }
-                    sub={s.level ?? "no verdict"}
+                    sub={scanLevel(t, s.level)}
                   />
                 </li>
               ))}
             </ul>
           )}
-          <p className="kv-label mt-auto pt-3">
-            Each row opens its agent theatre · <Link href="/evidence" className="kv-link normal-case tracking-normal">all evidence</Link>
+          <p className="kv-label mt-auto pt-3 leading-relaxed">
+            {t("home.rowsHint")}{" "}
+            <Link href="/evidence" className="kv-link normal-case tracking-normal">
+              {t("home.allEvidence")}
+            </Link>
           </p>
         </section>
       </div>

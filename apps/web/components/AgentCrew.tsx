@@ -1,4 +1,7 @@
+"use client";
+
 import type { CSSProperties, ReactNode } from "react";
+import { useT } from "@/lib/i18n";
 
 /**
  * The agent crew: little stick figures that keep working all the time, after the five Kavach agents.
@@ -78,12 +81,15 @@ function Bug() {
 export default function AgentCrew({
   width = 300,
   className = "",
-  title = "The agents at work",
+  title,
 }: {
   width?: number;
   className?: string;
+  /** Accessible name; defaults to the translated crew title. */
   title?: string;
 }) {
+  const t = useT();
+  const label = title ?? t("agents.crew.title");
   const H = 46;
   const ground = 42;
   const walk = (s: number, delay: number) =>
@@ -95,9 +101,9 @@ export default function AgentCrew({
       height={H}
       className={`kv-crew overflow-visible ${className}`}
       role="img"
-      aria-label={title}
+      aria-label={label}
     >
-      <title>{title}</title>
+      <title>{label}</title>
       <line x1="0" y1={ground + 0.5} x2={width} y2={ground + 0.5} stroke="currentColor" strokeOpacity={0.18} strokeDasharray="2 4" />
 
       {/* Locksmith: turns a big key in a padlock */}

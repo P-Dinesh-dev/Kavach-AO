@@ -4,12 +4,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { errorMessage, listScans } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 import { PageHead } from "@/components/ui";
 
 // Opens the Agent theatre for the scan that is running now, or the most recent one.
 export default function TheatrePage() {
+  const t = useT();
   const router = useRouter();
-  const [message, setMessage] = useState("Finding the latest scan…");
+  const [failure, setFailure] = useState<string | null>(null);
   const [empty, setEmpty] = useState(false);
 
   useEffect(() => {
@@ -25,10 +27,9 @@ export default function TheatrePage() {
           router.replace(`/scan/${encodeURIComponent(pick.id)}`);
         } else {
           setEmpty(true);
-          setMessage("No scans yet.");
         }
       } catch (err) {
-        if (alive) setMessage(errorMessage(err));
+        if (alive) setFailure(errorMessage(err));
       }
     })();
     return () => {
@@ -36,9 +37,11 @@ export default function TheatrePage() {
     };
   }, [router]);
 
+  const message = failure ?? (empty ? t("home.noScans") : t("theatre.finding"));
+
   return (
     <div className="space-y-6">
-      <PageHead eyebrow="Agent theatre" title="Agent theatre" lede={message} />
+      <PageHead eyebrow={t("theatre.eyebrow")} title={t("theatre.title")} lede={message} />
 
       {!empty && (
         <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3" aria-hidden="true">
@@ -54,7 +57,7 @@ export default function TheatrePage() {
       {empty && (
         <div>
           <Link href="/scan" className="kv-btn kv-btn-signal">
-            Start a scan
+            {t("theatre.start")}
           </Link>
         </div>
       )}

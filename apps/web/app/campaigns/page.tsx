@@ -5,9 +5,23 @@ import CampaignGraph from "@/components/CampaignGraph";
 import { AvatarStack, Empty, Notice, PageHead, Section, Spark, Stat, initials } from "@/components/ui";
 import { errorMessage } from "@/lib/api";
 import { getCampaigns, kindLabel, type CampaignsResponse } from "@/lib/campaigns";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTimeIn, useLang, useT, type MessageKey, type TFunction } from "@/lib/i18n";
+
+// Plain-English names for the finding kinds on the graph's edges (the three that have a translation).
+const KIND_KEYS: Record<string, MessageKey> = {
+  cloaking: "campaigns.kind.cloaking",
+  injected_spam: "campaigns.kind.injected",
+  redirect_hijack: "campaigns.kind.redirect",
+};
+
+function kindName(t: TFunction, kind: string): string {
+  const key = KIND_KEYS[kind];
+  return key ? t(key) : kindLabel(kind);
+}
 
 export default function CampaignsPage() {
+  const t = useT();
+  const [lang] = useLang();
   const [data, setData] = useState<CampaignsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
@@ -41,36 +55,40 @@ export default function CampaignsPage() {
   const hackedTotal = new Set(campaigns.flatMap((c) => c.victims)).size;
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       <PageHead
-        eyebrow="Campaigns"
-        title="Casino networks behind the hacks"
-        lede="Sites hacked by the same gang: they send visitors to the same gambling sites."
-        actions={data ? <p className="kv-label">Updated {formatDateTime(data.generated_at)}</p> : undefined}
+        eyebrow={t("campaigns.eyebrow")}
+        title={t("campaigns.title")}
+        lede={t("campaigns.lede")}
+        actions={data ? <p className="kv-label">{t("campaigns.updated", { time: formatDateTimeIn(data.generated_at, lang) })}</p> : undefined}
       />
 
-      {error && <Notice>API offline or unreachable: {error}</Notice>}
-      {!error && data === null && <p className="kv-label">Loading...</p>}
+      {error && <Notice>{t("common.apiOffline", { error })}</Notice>}
+      {!error && data === null && <p className="kv-label">{t("campaigns.loading")}</p>}
 
-      {data && campaigns.length === 0 && <Empty>No shared networks found yet.</Empty>}
+      {data && campaigns.length === 0 && <Empty>{t("campaigns.empty")}</Empty>}
 
       {campaigns.length > 0 && largest && (
         <div className="kv-rise grid gap-3.5 md:grid-cols-4">
           <Stat
             tone="ink"
             className="md:col-span-2 md:row-span-2 md:min-h-[300px]"
-            label={`Largest network · ${largest.label}`}
+            label={t("campaigns.largest", { label: largest.label })}
             value={largest.victims.length}
-            note={`${largest.victims.length} hacked site${largest.victims.length === 1 ? "" : "s"} in the largest network`}
+            note={
+              largest.victims.length === 1
+                ? t("campaigns.largestOne")
+                : t("campaigns.largestMany", { count: largest.victims.length })
+            }
           >
             <Spark values={victimCounts} height={150} />
           </Stat>
-          <Stat label="Networks" value={campaigns.length} note="shared by the same gang" />
-          <Stat label="Spam hosts" value={spamHostTotal} note="gambling or fake pages" />
+          <Stat label={t("campaigns.networks")} value={campaigns.length} note={t("campaigns.networksNote")} />
+          <Stat label={t("campaigns.spamHosts")} value={spamHostTotal} note={t("campaigns.spamHostsNote")} />
           <Stat
-            label="Hacked sites total"
+            label={t("campaigns.hackedTotal")}
             value={hackedTotal}
-            note="across all networks"
+            note={t("campaigns.hackedTotalNote")}
             className="md:col-span-2"
           />
         </div>
@@ -83,25 +101,23 @@ export default function CampaignsPage() {
             return (
               <section
                 key={c.id}
-                className={`kv-card flex flex-col gap-4 ${active ? "border-signal ring-2 ring-signal/30" : ""}`}
+                className={`kv-card flex min-w-0 flex-col gap-4 ${active ? "border-signal ring-2 ring-signal/30" : ""}`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 space-y-2">
-                    <p className="kv-label">
-                      {c.findings} finding{c.findings === 1 ? "" : "s"}
-                    </p>
+                    <p className="kv-label">{c.findings === 1 ? t("campaigns.findingOne") : t("campaigns.findingMany", { count: c.findings })}</p>
                     <h2 className="kv-h3 break-all font-mono">{c.label}</h2>
                   </div>
                   <AvatarStack items={c.victims.map((v) => initials(v))} />
                 </div>
 
                 <div>
-                  <p className="kv-label">Victim sites</p>
+                  <p className="kv-label">{t("campaigns.victimSites")}</p>
                   <p className="kv-mid mt-1.5">{c.victims.length}</p>
                 </div>
 
-                <div className="space-y-2">
-                  <p className="kv-label">Victim hosts</p>
+                <div className="min-w-0 space-y-2">
+                  <p className="kv-label">{t("campaigns.victimHosts")}</p>
                   {/* Plain text on purpose: victims are hacked sites, not links to follow. */}
                   <ul className="flex max-h-[160px] flex-wrap gap-1.5 overflow-y-auto">
                     {c.victims.map((v) => (
@@ -112,8 +128,8 @@ export default function CampaignsPage() {
                   </ul>
                 </div>
 
-                <div className="space-y-2">
-                  <p className="kv-label">Spam hosts ({c.spam_hosts.length})</p>
+                <div className="min-w-0 space-y-2">
+                  <p className="kv-label">{t("campaigns.spamHostsCount", { count: c.spam_hosts.length })}</p>
                   <ul className="flex max-h-[160px] flex-wrap gap-1.5 overflow-y-auto">
                     {c.spam_hosts.map((h) => (
                       <li key={h} className="kv-chip kv-chip-signal h-auto max-w-full break-all py-1 font-mono normal-case tracking-normal">
@@ -130,7 +146,7 @@ export default function CampaignsPage() {
                     aria-pressed={active}
                     className="kv-btn kv-btn-ghost kv-btn-sm"
                   >
-                    {active ? "Clear highlight" : "Highlight on map"}
+                    {active ? t("campaigns.clear") : t("campaigns.highlight")}
                   </button>
                 </div>
               </section>
@@ -141,16 +157,12 @@ export default function CampaignsPage() {
 
       {nodes.length > 0 && (
         <Section
-          label="Map"
-          title="Network map"
+          label={t("campaigns.mapLabel")}
+          title={t("campaigns.mapTitle")}
           aside={
             <p className="max-w-xl text-[12.5px] text-mute">
-              Left: hacked sites. Right: spam hosts. Click a network, or one of its sites, to highlight it.
-              {kinds.length > 0 && (
-                <>
-                  {" "}Lines show how the spam was found: {kinds.map(kindLabel).join("; ")}.
-                </>
-              )}
+              {t("campaigns.mapNote")}
+              {kinds.length > 0 && <> {t("campaigns.mapLines", { kinds: kinds.map((k) => kindName(t, k)).join("; ") })}</>}
             </p>
           }
         >

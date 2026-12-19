@@ -7,6 +7,7 @@ import { useEffect, useRef } from "react";
 import { Map as MapLibreMap, Popup, setWorkerUrl, type StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { mapFeatures, type MapPoint } from "@/lib/geo";
+import { useT, type TFunction } from "@/lib/i18n";
 
 // Turbopack does not bundle MapLibre's worker, so it is served from public/. Copy it again from
 // node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs whenever maplibre-gl is upgraded.
@@ -14,7 +15,6 @@ setWorkerUrl("/maplibre-gl-worker.mjs");
 const SOURCE = "states";
 const LAYER = "states-circles";
 const BOUNDARY_SOURCE = "india-boundary";
-const BOUNDARY_ATTRIBUTION = "Boundary: Survey of India outline via DataMeet (CC0)";
 
 // Inline style with no external tiles. The only data is the India outline served from public/.
 // Circles for states are added on top once the map loads.
@@ -58,6 +58,12 @@ const MAX_BOUNDS: [[number, number], [number, number]] = [
 ];
 
 export default function IndiaMap({ points, height = 420 }: { points: MapPoint[]; height?: number }) {
+  const t = useT();
+  // The map is built once; the popup reads the current translation through this ref.
+  const tRef = useRef<TFunction>(t);
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const loadedRef = useRef(false);
@@ -114,7 +120,7 @@ export default function IndiaMap({ points, height = 420 }: { points: MapPoint[];
         const title = document.createElement("strong");
         title.textContent = String(p.name);
         const body = document.createElement("div");
-        body.textContent = `Scanned: ${p.scanned} | Compromised: ${p.compromised} (${(p.rate * 100).toFixed(1)}%)`;
+        body.textContent = tRef.current("map.popup", { scanned: p.scanned, compromised: p.compromised, rate: (p.rate * 100).toFixed(1) });
         box.append(title, body);
         new Popup({ closeButton: true }).setLngLat(f.geometry.coordinates as [number, number]).setDOMContent(box).addTo(map);
       });
@@ -147,12 +153,12 @@ export default function IndiaMap({ points, height = 420 }: { points: MapPoint[];
         style={{ height }}
         className="kv-inset w-full overflow-hidden"
         role="img"
-        aria-label="Map of India with one circle per state, sized by pages scanned and coloured by share compromised"
+        aria-label={t("map.aria")}
       />
       <p className="text-[12.5px] text-mute">
-        Circle size: pages scanned. Colour: share compromised (green low, red high). Click a circle for numbers.
+        {t("map.note")}
       </p>
-      <p className="text-[11px] text-mute">{BOUNDARY_ATTRIBUTION}</p>
+      <p className="text-[11px] text-mute">{t("map.boundary")}</p>
     </div>
   );
 }
