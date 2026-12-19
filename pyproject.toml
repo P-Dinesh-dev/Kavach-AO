@@ -57,8 +57,27 @@ ignore = ["E501"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
-markers = ["network: needs internet / API keys", "docker: needs the remote Docker host"]
+markers = [
+  "network: needs internet / API keys",
+  "docker: needs the remote Docker host",
+  "e2e: end-to-end main flow through the FastAPI app (offline, runs in about 15 s)",
+]
 addopts = "-m 'not network and not docker'"
+
+[tool.coverage.run]
+source = ["agents", "tools", "apps/api/kavach_api", "evals"]
+omit = [
+  "*/tests/*",
+  "*/v1/*",
+  "*/migrations/*",
+  "*/__pycache__/*",
+]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+fail_under = 60
 
 [tool.mypy]
 python_version = "3.14"

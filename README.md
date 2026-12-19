@@ -10,7 +10,107 @@ Hunter ──► suspects ──► Chameleon (3 visitor views, live browser) �
                         Locksmith (subdomains, DNS, software)     ┘
 ```
 
-See `CONTRACT.md` for the agent contract and `HANDOVER.md` for infrastructure.
+Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Agent contract: `CONTRACT.md`. Infrastructure: `HANDOVER.md`
+and `infra/README.md`.
+
+## Quick start
+
+Needs Python 3.14+ (or [uv](https://docs.astral.sh/uv/)), Node.js 20+ and pnpm. Docker is optional.
+
+```bash
+scripts/setup.sh                   # checks the tools, creates .env from .env.example, installs everything
+scripts/test.sh                    # every offline test, with coverage (must reach 60 %)
+```
+```powershell
+.\scripts\setup.ps1                # same, PowerShell
+.\scripts\test.ps1                 # same tests, PowerShell
+```
+
+Then run the API and the dashboard:
+
+```bash
+uv run python -m apps.api.kavach_api.cli serve --port 8001
+NEXT_PUBLIC_API_URL=http://localhost:8001 pnpm --dir apps/web dev     # http://localhost:3000
+```
+
+Full local stack (lab site, Redis, live desktops, API) with Docker: `docker compose --profile full up -d --build`.
+`docker-compose.yml` publishes the lab, Redis and the desktops on `127.0.0.1`, but **not the API**: to reach the API
+from the dashboard, run it locally as above, or add a `ports:` entry for the `api` service.
+
+`setup` only creates `.env` if it is missing. Fill in the keys you use (see below). Never commit `.env`.
+
+## Environment variables
+
+All settings come from the environment or `.env` (read by `agents/core/settings.py`). Every name, with a safe
+blank or default value, is in [`.env.example`](.env.example). "Required" means needed for the feature to work,
+not for the tests (the tests read no `.env` at all).
+
+| Name | Required? | Purpose |
+|---|---|---|
+| `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` | At least one for real scans | Hosted model providers (LiteLLM). Fallback order: Groq, Gemini, OpenRouter |
+| `PAID_MODEL_API_KEY`, `PAID_MODEL_NAME` | No | Optional paid backup model |
+| `MODEL_FAST`, `MODEL_STRONG`, `MODEL_FALLBACKS`, `EMBEDDING_MODEL` | No (defaults) | LiteLLM model ids for the fast tier, strong tier, fallbacks and embeddings |
+| `SERPAPI_API_KEY`, `BRAVE_API_KEY` | No | Search for Librarian and the Hunter. Without them, those steps report "retry later" |
+| `SARVAM_API_KEY` | No | Telugu translation. Without it, the model translates |
+| `GOOGLE_SAFE_BROWSING_API_KEY` | No | Citizen link check |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | No | Alerts and the Telegram link-check bot |
+| `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `DATABASE_URL` | No (blank = in-memory store) | Postgres for scans, findings, evidence and the watchlist |
+| `KAVACH_ACCESS_KEY`, `KAVACH_SECRET` | Yes for a public deployment | Shared access key (gives admin) and the secret that signs sessions and media tickets. Blank = no login (local only) |
+| `KAVACH_ADMIN_USER`, `KAVACH_ADMIN_PASSWORD` | Optional | Admin account, created at startup if the username does not exist (passwords: at least 10 characters) |
+| `KAVACH_ANALYST_USER`, `KAVACH_ANALYST_PASSWORD` | Optional | Analyst account: scans and reads, no admin routes |
+| `BROWSER_WS_ENDPOINTS`, `NOVNC_URLS` | No (defaults) | Live desktops: Playwright websockets and noVNC URLs, one per desktop. Blank desktops = HTTP-only scans |
+| `BROWSER_URL_ALIASES` | No | Maps a tunnel address to a name on the remote Docker network (for the lab) |
+| `ALLOW_LAB_TARGETS` | No (default `false`) | Allows loopback, private and `*.test` targets (the lab). Never on a public deployment |
+| `HUMAN_TYPING_DELAY_MS`, `HUMAN_MOUSE_STEPS` | No (defaults) | Timing of the live browser |
+| `FETCH_WORKERS`, `FETCH_WORKER_TOKEN` | No | Remote fetch workers for cross-region checks, and the token they check |
+| `FASTFETCH_URL` | No | Go high-speed fetcher. Blank = Python fetcher |
+| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_HOST` | No | Tracing. Blank keys = no tracing |
+| `PER_DOMAIN_MIN_INTERVAL_S`, `HTTP_TIMEOUT_S` | No (defaults 2.0, 20.0) | Politeness gap between requests to one site, and HTTP timeout |
+| `AGENT_MAX_STEPS`, `AGENT_TIME_LIMIT_S` | No (defaults 40, 240) | Step and time budget per agent |
+| `KAVACH_HUNT_CONFIRM_LIMIT` | No (default 6) | Suspect sites a hunt or sweep checks live |
+| `KAVACH_PII_GUARD`, `KAVACH_PII_RESTORE` | No (default `true`) | Mask Indian personal details before text reaches a hosted model, then restore them. Keep `true` |
+| `KAVACH_USD_INR` | No (default 85) | Exchange rate for the cost display |
+| `DATA_DIR`, `REDIS_URL`, `API_CORS_ORIGINS` | No (defaults) | Evidence, reports and cache folder (default `<repo>/data`), Redis, dashboard origins |
+| `KAVACH_SCHEDULER`, `KAVACH_RECHECK_S` | No | Set `KAVACH_SCHEDULER=1` to re-check the watchlist in the background, every `KAVACH_RECHECK_S` seconds (default 21600) |
+| `KAVACH_TELUGU_FONT` | No | Telugu font for PDF reports |
+| `NEXT_PUBLIC_API_URL` | Dashboard only | API address the dashboard calls (default `http://localhost:8001`) |
+| `KAVACH_PYTHON` | No | Interpreter used by `scripts/test.sh`, `scripts/py` and `scripts/test.ps1` |
+| `KAVACH_API`, `KAVACH_TOKEN` | For `scripts/perf_scan.py` only | API address and a session token. The token is never printed |
+
+## Tests
+
+One command runs the whole offline suite with coverage and fails under 60 %:
+
+```bash
+scripts/test.sh                        # Git Bash / Linux / macOS
+```
+```powershell
+.\scripts\test.ps1                     # PowerShell
+```
+
+It runs `pytest --cov --cov-report=term --cov-report=html:reports/coverage --cov-report=xml:reports/coverage.xml`,
+then `pnpm exec tsc --noEmit` in `apps/web` when the dashboard packages are installed. Extra arguments go to pytest
+(`scripts/test.sh -k rbac`). `--no-web` skips the type check. Reports: `reports/coverage/index.html` and
+`reports/coverage.xml`. Coverage settings are in `[tool.coverage.*]` in `pyproject.toml`.
+
+Current total: **87.6 %** line and branch coverage over the measured packages (`fail_under = 60`), 961 tests passing.
+
+The end-to-end test (the main flow through the real FastAPI app, about 15 s, offline) is one of the suite:
+
+```bash
+scripts/py -m pytest -q tests/e2e     # on the Windows PC; elsewhere: python -m pytest -q tests/e2e
+```
+
+Scan time (the requirement: a scan finishes in under 2 minutes). Run it against a local API you started yourself:
+
+```bash
+KAVACH_API=http://127.0.0.1:8001 KAVACH_TOKEN=<session token> python scripts/perf_scan.py example.gov.in other.ac.in
+```
+
+It prints p50, p95 and max, and marks each scan against the 120 s budget. It writes `reports/perf.json` and exits
+with 1 if any scan was slow or failed. Each scan spends search quota and model calls.
+
+More detail: [docs/TESTING.md](docs/TESTING.md).
 
 ## Layout
 
@@ -32,6 +132,8 @@ See `CONTRACT.md` for the agent contract and `HANDOVER.md` for infrastructure.
 | `apps/telegram_bot/` | Telegram link-check bot (`python -m apps.telegram_bot`, needs `TELEGRAM_BOT_TOKEN`) |
 | `extensions/chrome/` | Chrome extension (MV3): warns on watchlisted sites and look-alikes; lists are matched locally |
 | `supabase/migrations` | Database schema (applied to the Supabase project) |
+| `tests/` | Offline tests by package; `tests/e2e` is the end-to-end main flow |
+| `scripts/` | `setup`, `test`, `perf_scan`, `py` (interpreter wrapper), deploy and tunnel helpers |
 
 ## Running on this PC
 
@@ -39,11 +141,13 @@ Avast blocks uv's venv launcher (`.venv\Scripts\python.exe`), so Python runs thr
 uses the trusted base interpreter with the project's packages:
 
 ```bash
-scripts/py -m pytest -q                                   # tests (Git Bash)
+scripts/test.sh                                           # the one test command (Git Bash)
+scripts/py -m pytest -q tests/e2e                         # just the end-to-end test
 .venv/Scripts/ruff.exe check .                            # lint
 ```
 ```powershell
-.\scripts\py.ps1 -m pytest -q                             # same, PowerShell
+.\scripts\test.ps1                                        # the one test command (PowerShell)
+.\scripts\py.ps1 -m pytest -q                             # any pytest command, PowerShell
 ```
 
 Live desktops and the lab run on the remote Docker host (friend's laptop). Open the tunnel first:
