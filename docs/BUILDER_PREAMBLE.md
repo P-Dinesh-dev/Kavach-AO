@@ -1,6 +1,6 @@
 # Builder preamble (read before your brief)
 
-Repo: `C:\Users\Master Dragoo\Pictures\Kavach-AlphaOmega` (Windows 11; the Bash tool is Git Bash). Kavach finds hacked Indian official websites (gambling/SEO spam injection, cloaking, hijacked subdomains) and explains them to admins.
+Repo: `the repository folder` (Windows 11; the Bash tool is Git Bash). Kavach finds hacked Indian official websites (gambling/SEO spam injection, cloaking, hijacked subdomains) and explains them to admins.
 
 1. Read `CONTRACT.md` fully, then `agents/core/*.py` and `tools/models.py`. Those are **frozen**: import, never edit. Read `HANDOVER.md` §5 (field research) for real-world patterns.
 2. **Python environment:** Avast blocks the venv's own `python.exe`, so **always** run Python through the wrapper: `scripts/py -m pytest tests/<area> -q`, and lint with `.venv/Scripts/ruff.exe check <your folders>`. **Never** run `uv sync`, `uv add`, `uv lock`, `uv run`, `pip install`, or `.venv/Scripts/python.exe`. Need a package not in `pyproject.toml`? Don't install it: ask in your report. Commands that take over ~2 minutes: run them in the background.

@@ -145,7 +145,7 @@ export default function MemoryPage() {
           <Empty>{applied ? t("memory.nothingSimilar") : t("memory.nothing")}</Empty>
         )}
         {current && !("error" in current) && current.items.length > 0 && (
-          <ul className="grid gap-3.5 lg:grid-cols-2">
+          <ul className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
             {current.items.map((m, i) => {
               const sim = typeof m.score === "number" && Number.isFinite(m.score) ? t("memory.similar", { percent: Math.round(m.score * 100) }) : null;
               return (

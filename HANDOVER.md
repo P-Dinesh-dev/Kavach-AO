@@ -2,7 +2,7 @@
 
 **Setup session:** 6–9 December 2026 · **Build sessions:** 9–13 December 2026
 **Status (13 Dec 2026, evening):** Live in the cloud. Phases 1–2 done; Phases 3–5 mostly done (13 Dec build round below); Phase 6 not started. **§6 is the full list of what is left.**
-**Plan document:** `C:\Users\Master Dragoo\Downloads\Kavach Software Plan.md` (Dec 5, 2026)
+**Plan document:** `the project plan document` (Dec 5, 2026)
 
 > This file contains no secrets. All keys and passwords live only in `.env` / `.env.cloud`, which are git-ignored and never committed.
 
@@ -17,9 +17,9 @@
 | API, agents, live desktops, Redis, Caddy, Go fetcher | Azure VM `kavach-vm` (resource group `KAVACH-RG`, **B2as_v2**, Central India), SSH alias `kavach-cloud`, `https://kavach-ao.centralindia.cloudapp.azure.com` | Docker Compose (`docker-compose.cloud.yml`) in `/opt/kavach`; env file `/opt/kavach/.env`. **Auto-shutdown daily at 19:30 UTC (1:00 AM IST)**; start it with `az vm start -n kavach-vm -g KAVACH-RG` (ask the user first: it bills about $0.09/hour while on). |
 | Dashboard | Vercel, `https://kavach-ao.vercel.app` | Deploy with `vercel --prod --yes` from `apps/web`. Login needs the access key (only the user types it). |
 | Database | Supabase `Kavach-AO` (Mumbai) | Migrations applied; scans, findings, evidence and watchlist stored there. |
-| Code | GitHub `P-Dinesh-dev/Kavach-AO`, `main` | CI green. Deploy the backend with `bash scripts/deploy-cloud.sh kavach-cloud` (ships committed code only). |
+| Code | GitHub the project's GitHub repository, `main` | CI green. Deploy the backend with `bash scripts/deploy-cloud.sh kavach-cloud` (ships committed code only). |
 
-The friend's laptop (`mokshith-pc`) is **no longer needed**; everything runs on Azure.
+The remote Docker host (`docker-host`) is **no longer needed**; everything runs on Azure.
 
 **Running work on the VM:** one-off scripts go into `~/jobs/`, are copied into `kavach-api-1` with `docker cp`, and run with `docker exec -w /app`. Mint an API token inside the container with `Auth(settings.kavach_access_key, settings.kavach_secret).issue("session", seconds)`; never type the access key anywhere. Long jobs run in their own container (`docker run -d --network kavach_default --env-file /opt/kavach/.env ... kavach-api`) so a deploy does not kill them.
 
@@ -117,8 +117,8 @@ birth anniversary at Tank Bund, April 2026; Amara Raja giga corridor, July 2026)
 
 ### Verified in the first build (10 Dec)
 
-- Lab scan from the dashboard: Chameleon drove a **headed Chromium on the friend's laptop**, shown live in the Agent theatre through noVNC; all three planted behaviours found (cloaking 95, phone redirect hijack 85, hidden spam 90) → RED 95. "Three truths" screenshots, HTML report, STIX bundle, CERT-In evidence pack (draft email, not sent), replay file and Postgres rows all produced.
-- Lab scan from the dashboard: Chameleon drove a **headed Chromium on the friend's laptop**, shown live in the Agent theatre through noVNC; all three planted behaviours found (cloaking 95, phone redirect hijack 85, hidden spam 90) → RED 95. "Three truths" screenshots, HTML report, STIX bundle, CERT-In evidence pack (draft email, not sent), replay file and Postgres rows all produced.
+- Lab scan from the dashboard: Chameleon drove a **headed Chromium on the remote Docker host**, shown live in the Agent theatre through noVNC; all three planted behaviours found (cloaking 95, phone redirect hijack 85, hidden spam 90) → RED 95. "Three truths" screenshots, HTML report, STIX bundle, CERT-In evidence pack (draft email, not sent), replay file and Postgres rows all produced.
+- Lab scan from the dashboard: Chameleon drove a **headed Chromium on the remote Docker host**, shown live in the Agent theatre through noVNC; all three planted behaviours found (cloaking 95, phone redirect hijack 85, hidden spam 90) → RED 95. "Three truths" screenshots, HTML report, STIX bundle, CERT-In evidence pack (draft email, not sent), replay file and Postgres rows all produced.
 - Real sites: `kbpcoes.edu.in/amp/` (field research, hacked) → **RED** (injected spam live + 4 live spam pages in Google's index, e.g. `fee_structure.php` titled "Slot Gacor 4D…"). `iisc.ac.in` (clean) → **GREEN**, with the caveat that its firewall blocks the Googlebot view.
 - Models: Groq gpt-oss-20b/120b and Gemini 3.5 Flash answer; OpenRouter fallbacks are NVIDIA Nemotron free models (Gemma free was rate-limited upstream).
 
@@ -149,7 +149,7 @@ Evidence packs (HTML report, screenshots, findings JSON, draft CERT-In email) ar
 
 ## 1. How to start the next session
 
-1. Open a new Claude Code session in `C:\Users\Master Dragoo\Pictures\Kavach-AlphaOmega`.
+1. Open a new Claude Code session in `the repository folder`.
 2. Read §0 and §6. Check whether the Azure VM is on (`az vm get-instance-view -n kavach-vm -g KAVACH-RG --query "instanceView.statuses[1].displayStatus"`); it switches itself off at 1:00 AM IST. Ask the user before starting it.
 3. Check the SerpAPI quota before any hunt or scan (free plan: 250 searches/month; a hunt uses about 8–10, a full scan about 2–4).
 
@@ -165,7 +165,7 @@ Evidence packs (HTML report, screenshots, findings JSON, draft CERT-In email) ar
 |---|---|---|
 | **Supabase** | Project `Kavach-AO`, ref `wxphanstjyqeoefuvjri`, region ap-south-1 (Mumbai), Postgres + pgvector available | ✅ URL, publishable key, secret key and `DATABASE_URL` in `.env`, all tested |
 | Supabase DB login | Dedicated role `kavach_app` (BYPASSRLS, full rights on schema `public`) through the session pooler `aws-0-ap-south-1.pooler.supabase.com:5432` | ✅ Tested. Migrations applied through the Supabase MCP. |
-| **GitHub** | Private repo `P-Dinesh-dev/Kavach-AO`, `origin` set, branch `main` | ✅ Pushed and CI green (push only with the user's OK). |
+| **GitHub** | Private repo the project's GitHub repository, `origin` set, branch `main` | ✅ Pushed and CI green (push only with the user's OK). |
 | **Azure** | Subscription **Azure for Students** (id `8c47b670-8129-4afc-964e-0e74085d8e1c`), $100 credit, hard spending limit with no card | ✅ VM `kavach-vm` running Kavach (see §0). Credit balance not checked since 12 Dec. |
 | **Groq** | Main model provider | ✅ key tested (11 models) |
 | **Google Gemini** | Backup models (free Flash tier; public data only) | ✅ key tested (50 models) |
@@ -187,22 +187,22 @@ Evidence packs (HTML report, screenshots, findings JSON, draft CERT-In email) ar
 | Tool | Version / location |
 |---|---|
 | git | 2.53 |
-| gh | 2.100, logged in as P-Dinesh-dev |
+| gh | 2.100, logged in as the repository owner |
 | Python | 3.13 and 3.14 (**the plan wants 3.15; install it with `uv python install 3.15`**) |
 | uv | 0.11.8 |
 | Node / pnpm / npm | 24.12 / 12.11 / 11.6 |
 | Azure CLI | 2.94.0 at `%USERPROFILE%\azure-cli\Microsoft SDKs\Azure\CLI2\wbin\az.cmd` (user PATH); default region `centralindia`; telemetry off; browser login (`core.enable_broker_on_windows=false`) |
 | Docker CLI only | 29.10.1 at `%USERPROFILE%\docker-cli\docker.exe` (user PATH); **context `friend` is active** |
 | WSL2 | Ubuntu installed |
-| Disk | **14.7 GB free on C:** (only drive), after clearing caches. Keep heavy work on the friend's laptop. |
+| Disk | **14.7 GB free on C:** (only drive), after clearing caches. Keep heavy work on the remote Docker host. |
 
-### Remote Docker machine (friend's laptop): no longer used since the Azure move
+### Remote Docker machine (remote Docker host): no longer used since the Azure move
 
 | Item | Value |
 |---|---|
-| Machine | `mokshith-pc`, Windows, 12 CPUs, ~8 GB RAM, Docker Desktop 29.10.1 |
+| Machine | `docker-host`, Windows, 12 CPUs, ~8 GB RAM, Docker Desktop 29.10.1 |
 | Network | **Tailscale** private network; IP `100.81.69.6` (relay `bom`) |
-| Login | SSH alias `mokshith-pc` in `~/.ssh/config` → user `kavach` (standard user, in `docker-users`), key `~/.ssh/kavach_friend`, no password needed |
+| Login | SSH alias `docker-host` in `~/.ssh/config` → user `kavach` (standard user, in `docker-users`), key `~/.ssh/kavach_friend`, no password needed |
 | Docker | `docker` on the user's PC runs on this laptop (`docker context use friend`) |
 | Tested | `hello-world` ✅, `mcr.microsoft.com/playwright:v1.50.0-noble` ✅ (image cached there) |
 | Requirement | The laptop must be **on, awake and online, with Docker Desktop running** whenever we build or test |
@@ -216,11 +216,11 @@ The core is unchanged: 5 agents (Hunter, Chameleon, Librarian, Locksmith, Transl
 | Plan said | Now | Why |
 |---|---|---|
 | "Docker host" for the backend | **Azure VM `kavach-vm`, B2as_v2** (Central India), Docker Compose | User has $100 Azure for Students credit. GCP and AWS were tried and dropped. |
-| Docker Compose on the dev machine | **No Docker on the user's PC.** Development runs natively; Docker ran on the friend's laptop until 12 Dec and now runs on Azure | Not enough disk on the user's PC |
+| Docker Compose on the dev machine | **No Docker on the user's PC.** Development runs natively; Docker ran on the remote Docker host until 12 Dec and now runs on Azure | Not enough disk on the user's PC |
 | Langfuse **self-hosted** | **Langfuse Cloud (EU)** for now | Free, nothing to run. It can move to the Azure VM later to follow the data rule more strictly. |
 | Brave + SerpAPI | **SerpAPI only** for now | Brave needs a card |
 | Python 3.15 | Same, installed through uv | Not on the PC yet |
-| Agent theatre: **headless** Chromium + CDP screencast video tiles + cursors drawn by the dashboard | **Real, visible (headed) Chrome windows.** Each agent gets its own isolated virtual desktop in a Docker container (Xvfb + headed Chromium + x11vnc + noVNC) on the friend's laptop or Azure. The dashboard tiles show those **actual desktops live through noVNC**, view-only: the real OS cursor moving and real clicks, not a recreated video. Keep visible typing delays and slowed, human-like mouse moves so the actions are watchable. Replay still records events + frames. | User decision, 9 Dec 2026: wants to watch the real browsers, not a video. Hacked sites still run only inside the remote containers and never on the user's PC. This uses more RAM per agent; plan on about 3–5 live agents on 8 GB. |
+| Agent theatre: **headless** Chromium + CDP screencast video tiles + cursors drawn by the dashboard | **Real, visible (headed) Chrome windows.** Each agent gets its own isolated virtual desktop in a Docker container (Xvfb + headed Chromium + x11vnc + noVNC) on the remote Docker host or Azure. The dashboard tiles show those **actual desktops live through noVNC**, view-only: the real OS cursor moving and real clicks, not a recreated video. Keep visible typing delays and slowed, human-like mouse moves so the actions are watchable. Replay still records events + frames. | User decision, 9 Dec 2026: wants to watch the real browsers, not a video. Hacked sites still run only inside the remote containers and never on the user's PC. This uses more RAM per agent; plan on about 3–5 live agents on 8 GB. |
 
 ### Azure cost plan (Central India list prices, checked 6 Dec 2026)
 
@@ -366,7 +366,7 @@ Items 26–37 were found on 13 Dec by checking the original plan (`Kavach Softwa
 
 ## 7. Memory notes for future sessions
 
-Saved in `C:\Users\Master Dragoo\.claude\projects\C--Users-Master-Dragoo-Pictures-Kavach-AlphaOmega\memory\`:
+Saved in `the assistant's local memory folder`:
 - `kavach-setup.md`: the infrastructure state
 - `avast-tls.md`: the TLS fix and the deletion rule
 - `parallel-haiku-agents.md`: the planner + parallel Haiku working style

@@ -239,7 +239,7 @@ async def test_block_private_checks_every_redirect_hop():
 
 async def test_domain_throttle_lets_different_servers_of_one_org_go_faster():
     # Different subdomains of one organisation only wait the organisation share (a quarter of the gap),
-    # so a big university's 40 subdomains are not read one every 2 s (adityauniversity.in, Dec 2026).
+    # so a big university's 40 subdomains are not read one every 2 s (a large university's domain, Dec 2026).
     throttle = DomainThrottle(min_interval_s=0.4)
     await throttle.wait("https://a.ac.in/")
     start = time.monotonic()

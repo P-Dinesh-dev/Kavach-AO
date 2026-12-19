@@ -3,7 +3,7 @@
 ## Architecture
 
 ```
- this PC                                  remote Docker host (friend's laptop, `friend` context, ssh mokshith-pc)
+ this PC                                  remote Docker host (remote Docker host, `friend` context, ssh docker-host)
  ─────────                                ─────────────────────────────────────────────────────────────
  API / orchestrator (later: compose "full")
    tools/browser.py  ──ws──► 127.0.0.1:3001 ──┐   desktop1  (Xvfb :99, fluxbox, x11vnc, noVNC, playwright run-server)

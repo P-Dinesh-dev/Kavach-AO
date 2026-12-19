@@ -4,14 +4,14 @@
 #   8088       lab replica
 #   6379       redis
 #   8090       Go high-speed fetcher (kavach-fastfetch)
-# Usage: .\scripts\tunnel.ps1 [-SshHost mokshith-pc]
+# Usage: .\scripts\tunnel.ps1 [-SshHost docker-host]
 param(
     [string]$SshHost = ''
 )
 
 $ErrorActionPreference = 'Stop'
 if (-not $SshHost) { $SshHost = $env:KAVACH_SSH_HOST }
-if (-not $SshHost) { $SshHost = 'mokshith-pc' }
+if (-not $SshHost) { $SshHost = 'docker-host' }
 
 $ports = @(3001, 3002, 3003, 6081, 6082, 6083, 8088, 6379, 8090)
 $forwards = @()

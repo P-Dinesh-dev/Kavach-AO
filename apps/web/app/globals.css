@@ -171,7 +171,7 @@ body {
 
   /* list rows (reference queue rows): avatar | text | figure. Add .is-sel for the selected/featured row */
   .kv-row {
-    display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center;
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; min-width: 0;
     padding: 12px; border-radius: 12px; background: #f3f2ee; border: 1px solid var(--color-line);
     transition: background .2s, color .2s, transform .2s var(--ease-out);
   }

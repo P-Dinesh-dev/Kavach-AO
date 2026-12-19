@@ -80,6 +80,28 @@ passes when it finished with status `done` in under the budget. The token is nev
 
 Run it against a local API that you control. Each scan uses search quota and model calls.
 
+## Building the submission
+
+Two offline helpers (Python standard library only) live in `scripts/`:
+
+```bash
+bash scripts/py scripts/requirements_check.py                                   # scorecard for R1-R5 and NFR
+bash scripts/py scripts/requirements_check.py --markdown docs/evidence/SCORECARD.md
+bash scripts/py scripts/make_submission.py --dry-run                            # scan only, writes nothing
+bash scripts/py scripts/make_submission.py --docs-pdf path/to/docs.pdf
+```
+
+- `requirements_check.py` looks at files only: code paths exist, tests are named, committed reports meet their
+  targets (classifier precision and recall, Lighthouse, Quick scan time, locale key parity, coverage gate, secret
+  patterns in tracked files). It prints PASS, PARTIAL or FAIL per requirement with the evidence path and exits 1 if
+  any requirement is FAIL. It does not run the tests; `scripts/test.sh` does.
+- `make_submission.py` writes `submission/HWA26-9NWF_code.zip`: every tracked file plus the whole `.git` folder, without
+  dependencies, caches, generated data, `reports/`, env files (except `.env.example`), `*.pem`, `*.key`. First it scans
+  every file for secret-looking strings and for forbidden words (`--forbid a,b` or the `KAVACH_FORBID_WORDS`
+  environment variable); a hit aborts with a list and writes no zip. Inside `.git` only plain-text files are scanned.
+  `--docs-pdf` copies the documentation PDF to `submission/HWA26-9NWF_docs.pdf`. `submission/` is git-ignored.
+- Tests: `bash scripts/py -m pytest -q tests/scripts`.
+
 ## Adding tests
 
 - Put a new file in the folder of the package it tests. Test file names must be unique across `tests/` because

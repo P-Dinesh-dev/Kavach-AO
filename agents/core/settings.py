@@ -49,7 +49,7 @@ class Settings(BaseSettings):
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
 
-    # Browser desktops (remote Docker on the friend's laptop or the Azure VM).
+    # Browser desktops (remote Docker on the remote Docker host or the Azure VM).
     # Comma-separated Playwright server ws endpoints and matching noVNC URLs, one per desktop.
     browser_ws_endpoints: str = "ws://127.0.0.1:3001/,ws://127.0.0.1:3002/,ws://127.0.0.1:3003/"
     novnc_urls: str = (

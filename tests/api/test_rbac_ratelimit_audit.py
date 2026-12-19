@@ -372,3 +372,15 @@ def test_scan_of_a_name_that_resolves_to_a_private_address_is_refused(
     monkeypatch.setattr(http_tool, "_resolves_private", private)
     r = client.post("/api/scans", json={"target": "internal.example.gov.in"}, headers=admin)
     assert r.status_code == 400 and "private" in r.json()["detail"]
+
+
+def test_every_admin_route_pattern_matches_a_real_route(client: TestClient) -> None:
+    """The admin list is hand-kept: each pattern must match a route the app really serves, so it cannot drift."""
+    import re as _re
+
+    from apps.api.kavach_api.auth import ADMIN_ROUTES
+
+    routes = [(m, getattr(r, "path", "")) for r in client.app.routes for m in (getattr(r, "methods", None) or [])]
+    for method, pattern in ADMIN_ROUTES:
+        sample = {(m, _re.sub(r"\{[^}]+\}", "x.gov.in", path)) for m, path in routes}
+        assert any(m == method and pattern.match(path) for m, path in sample), (method, pattern.pattern)

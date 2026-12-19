@@ -708,5 +708,15 @@
     "deepHelp": "Every check with full time: all inner pages, vulnerability lookups and the AI-written report. Usually 2-5 minutes.",
     "quick": "Quick scan (under 2 minutes)",
     "quickHelp": "The same agents with shorter budgets and fewer pages. Every shortcut is listed in the findings."
+  },
+  "classifierCard": {
+    "label": "Measured model",
+    "title": "Spam classifier, per visitor view",
+    "note": "Probability that each view is betting or spam text, from the trained English, Hindi and Telugu classifier (precision 92%, recall 94% on 100 real pages). A second opinion beside the rules and the AI judge.",
+    "desktop": "Desktop visitor",
+    "googlebot": "Googlebot",
+    "mobile": "Phone from Google",
+    "spam": "Spam",
+    "clean": "Clean"
   }
 }

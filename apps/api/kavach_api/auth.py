@@ -67,7 +67,6 @@ ADMIN_ROUTES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("POST", re.compile(r"^/api/rootcause/backfill$")),
     ("POST", re.compile(r"^/api/watchlist/[^/]+/(reported|recheck)$")),
     ("POST", re.compile(r"^/api/domains/[^/]+/ownership(/.*)?$")),
-    ("POST", re.compile(r"^/api/models/retrain$")),
 )
 
 ActiveCheck = Callable[[str], Awaitable[bool]]

@@ -18,7 +18,7 @@ is deployed, receives security fixes:
 
 Please report privately, not in a public issue.
 
-1. Open a private report: <https://github.com/P-Dinesh-dev/Kavach-AO/security/advisories/new>
+1. Open a private report: <the repository's Security tab ("Report a vulnerability")>
 2. Say what you found, the steps to reproduce it, and what you think the impact is. Use a test account or your own data.
    Do not include real passwords, keys or other people's personal data.
 3. Please do not access other users' data, run denial-of-service or load tests, or test against sites other than your

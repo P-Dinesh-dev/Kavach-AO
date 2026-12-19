@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import ScanCostCard from "@/components/ScanCostCard";
+import ClassifierCard from "@/components/ClassifierCard";
 import DiffView, { collectViewDiffs } from "@/components/DiffView";
 import { LevelBadge } from "@/components/Badges";
 import type { EvidenceItem } from "@/components/EvidenceTray";
@@ -200,6 +201,11 @@ export default function VerdictPage() {
           <DiffView diffs={viewDiffs} />
         </Section>
       )}
+
+      <Section label={t("classifierCard.label")} title={t("classifierCard.title")}>
+        <p className="text-[13px] text-mute">{t("classifierCard.note")}</p>
+        <ClassifierCard findings={findings} />
+      </Section>
 
       <Section label={t("findings.title")}>
         {sortedFindings.length === 0 ? (

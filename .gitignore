@@ -33,3 +33,4 @@ reports/
 # Third-party page text collected for classifier evaluation
 data/classifier/real_pages*.jsonl
 .coverage
+submission/

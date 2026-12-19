@@ -52,12 +52,17 @@ Details and commands: [`docs/evidence/SCAN_TIME.md`](docs/evidence/SCAN_TIME.md)
 
 | Document | What it shows |
 |---|---|
-| [`docs/TRACEABILITY.md`](docs/TRACEABILITY.md) | Every Phase-2 requirement (R1-R5, NFR) mapped to code, tests and evidence |
+| [`EVIDENCE.md`](EVIDENCE.md) | Start here. Every requirement (R1-R5, NFR) mapped to code, tests, screenshot, video time and measured result; 3 commands to verify |
+| [`docs/PROJECT_REPORT.md`](docs/PROJECT_REPORT.md) | The full project report (source of the PDF): problem, what is new, architecture, each requirement with screenshots, security, limits, feasibility, impact |
+| [`docs/FEASIBILITY.md`](docs/FEASIBILITY.md), [`docs/FUTURE_SCOPE.md`](docs/FUTURE_SCOPE.md), [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md) | Cost per month and per scan, scaling and deployment path; roadmap; known limits with mitigations |
+| [`docs/COMPARISON.md`](docs/COMPARISON.md) | Kavach next to Google Safe Browsing, VirusTotal, Sucuri SiteCheck and Search Console |
+| [`docs/adr/`](docs/adr/) | Six architecture decision records: multi-agent graph, passive-only, hosted LLMs with fallback, three-view detection, Deep and Quick modes, classifier cascade |
+| [`docs/TRACEABILITY.md`](docs/TRACEABILITY.md) | Every Phase-2 requirement (R1-R5, NFR) with an honest status word |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System diagram, scan flow, every agent |
 | [`docs/MODEL_CARD.md`](docs/MODEL_CARD.md), [`docs/DATA_CARD.md`](docs/DATA_CARD.md), [`docs/EVALUATION_CLASSIFIER.md`](docs/EVALUATION_CLASSIFIER.md) | Classifier: precision 0.922 / recall 0.940 on 100 held-out real pages, with confidence intervals and every error reviewed |
 | [`docs/evidence/LIGHTHOUSE.md`](docs/evidence/LIGHTHOUSE.md) | Accessibility on all 15 screens at 360 px |
 | [`SECURITY.md`](SECURITY.md), [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md), [`docs/ETHICS.md`](docs/ETHICS.md) | Roles, rate limits, audit log, SSRF guard, passive-only rules |
-| [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md) | The 3-minute demo, click by click |
+| [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md) | The 5-minute demo, click by click |
 
 ## Environment variables
 
@@ -113,7 +118,7 @@ then `pnpm exec tsc --noEmit` in `apps/web` when the dashboard packages are inst
 (`scripts/test.sh -k rbac`). `--no-web` skips the type check. Reports: `reports/coverage/index.html` and
 `reports/coverage.xml`. Coverage settings are in `[tool.coverage.*]` in `pyproject.toml`.
 
-Current total: **87.6 %** line and branch coverage over the measured packages (`fail_under = 60`), 971 tests passing.
+Current total: **87.6 %** line and branch coverage over the measured packages (`fail_under = 60`), 1,009 tests passing.
 
 The end-to-end test (the main flow through the real FastAPI app, about 15 s, offline) is one of the suite:
 
@@ -170,7 +175,7 @@ scripts/py -m pytest -q tests/e2e                         # just the end-to-end 
 .\scripts\py.ps1 -m pytest -q                             # any pytest command, PowerShell
 ```
 
-Live desktops and the lab run on the remote Docker host (friend's laptop). Open the tunnel first:
+Live desktops and the lab run on the remote Docker host (remote Docker host). Open the tunnel first:
 
 ```bash
 bash scripts/tunnel.sh            # forwards 3001-3003 (Playwright), 6081-6083 (noVNC), 8088 (lab), 6379 (redis)

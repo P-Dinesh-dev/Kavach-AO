@@ -4,10 +4,10 @@
 #   6081-6083  noVNC (desktop1..3)
 #   8088       lab replica
 #   6379       redis
-# Usage: scripts/tunnel.sh [ssh-host]     (default mokshith-pc, or KAVACH_SSH_HOST)
+# Usage: scripts/tunnel.sh [ssh-host]     (default docker-host, or KAVACH_SSH_HOST)
 set -euo pipefail
 
-HOST="${1:-${KAVACH_SSH_HOST:-mokshith-pc}}"
+HOST="${1:-${KAVACH_SSH_HOST:-docker-host}}"
 PORTS=(3001 3002 3003 6081 6082 6083 8088 6379 8090)
 
 args=()

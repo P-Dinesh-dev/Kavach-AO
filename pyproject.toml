@@ -33,7 +33,7 @@ dependencies = [
 pdf = ["weasyprint>=63"]
 
 [dependency-groups]
-dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.7", "mypy>=1.13", "respx>=0.21", "pytest-cov>=6.0"]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.7", "mypy>=1.13", "respx>=0.21", "pytest-cov>=6.0", "markdown>=3.7"]
 
 [project.scripts]
 kavach = "apps.api.kavach_api.cli:main"

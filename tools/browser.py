@@ -365,7 +365,7 @@ class BrowserSession:
         try:
             if wait == "networkidle":
                 # Busy sites (analytics, chat widgets, sliders, video) never go quiet for 500 ms, so
-                # waiting for "networkidle" timed out on pages that had fully loaded (adityauniversity.in,
+                # waiting for "networkidle" timed out on pages that had fully loaded (a large university's domain,
                 # Dec 2026). Only the document itself is required; the rest is a best-effort settle.
                 await self.page.goto(remote_url, wait_until="domcontentloaded", timeout=timeout_ms, referer=referer)
                 grace: tuple[tuple[Literal["load", "networkidle"], int], ...] = (

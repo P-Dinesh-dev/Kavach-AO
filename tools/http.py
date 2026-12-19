@@ -77,7 +77,7 @@ class DomainThrottle:
     """Polite spacing of requests, at two levels:
 
     - the same server (exact host, "www." ignored) waits the full `min_interval_s` between requests;
-    - one organisation (registrable host, e.g. every *.adityauniversity.in) waits a quarter of that.
+    - one organisation (registrable host, e.g. every *.a large university's domain) waits a quarter of that.
 
     Before Dec 2026 every subdomain and inner page of an organisation shared one 2 s slot, which capped
     Locksmith at ~30 requests a minute and left most of a big university's pages unchecked. Different
