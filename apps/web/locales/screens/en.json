@@ -106,7 +106,12 @@
     "nothingFound": "Nothing found by this agent.",
     "noneYet": "None yet.",
     "topSeverity": "top severity · {count} in all",
-    "latest": "Latest"
+    "latest": "Latest",
+    "note": {
+      "notInHunts": "Not used in hunts. Each new site a hunt confirms gets its own full scan, where this agent runs.",
+      "notInScans": "Hunter finds new hacked sites during hunts. This run checks one site that was already picked.",
+      "notInThisRun": "Not needed in this run."
+    }
   },
   "findings": {
     "title": "Findings",

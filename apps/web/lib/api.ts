@@ -409,6 +409,14 @@ export function useScanEvents(scanId: string): { events: Event[]; status: Connec
           patch("finished");
           return;
         }
+        // 1008 = the server refused our sign-in (expired or from before a sign-in change): sign in again
+        // instead of retrying forever with an empty stage and blank browser views.
+        if (ev.code === 1008) {
+          stopped = true;
+          logout();
+          redirectToLogin();
+          return;
+        }
         patch("closed");
         scheduleReconnect();
       };

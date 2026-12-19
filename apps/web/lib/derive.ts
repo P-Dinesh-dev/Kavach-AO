@@ -18,9 +18,9 @@ function rank(agent: string): number {
   return i === -1 ? AGENT_ORDER.length : i;
 }
 
-/** Checkers always get a tile; any other agent gets one only once it has events. */
+/** Every agent always has a tile on the stage, running or not; agents outside the usual crew join once they act. */
 export function agentNames(events: Event[]): string[] {
-  const names = new Set<string>(CHECKERS);
+  const names = new Set<string>(AGENT_ORDER);
   for (const e of events) {
     if (!HIDDEN_AGENTS.has(e.agent)) names.add(e.agent);
   }
@@ -38,6 +38,8 @@ export interface AgentTileState {
   log: Event[];
   // Why the agent did not run in this kind of run (e.g. Librarian and Locksmith in a hunt).
   note: string | null;
+  // The same reason as a translation key ("agents.note.*"), for the translated UI.
+  noteKey: "agents.note.notInHunts" | "agents.note.notInScans" | "agents.note.notInThisRun" | null;
 }
 
 // Hunts run the Hunter and Chameleon only. These agents run in the full scan each new site gets.
@@ -57,8 +59,12 @@ export function agentTile(events: Event[], name: string): AgentTileState {
 
   let seen = false;
   let isHunt = false;
+  let finished = false;
   for (const e of events) {
     if (e.agent === "hunter") isHunt = true;
+    if (e.agent === "orchestrator" && e.type === "status" && ["done", "failed"].includes(String(e.data.state))) {
+      finished = true;
+    }
     if (e.agent !== name) continue;
     seen = true;
     if (LOG_TYPES.has(e.type)) log.push(e);
@@ -77,11 +83,23 @@ export function agentTile(events: Event[], name: string): AgentTileState {
         break;
     }
   }
-  const skipped = !seen && isHunt && NOT_IN_HUNTS.has(name);
+  let noteKey: AgentTileState["noteKey"] = null;
+  let note: string | null = null;
+  if (!seen && isHunt && NOT_IN_HUNTS.has(name)) {
+    noteKey = "agents.note.notInHunts";
+    note = HUNT_NOTE;
+  } else if (!seen && !isHunt && name === "hunter") {
+    noteKey = "agents.note.notInScans";
+    note = "Hunter finds new hacked sites in hunts. This run checks one site the Hunter (or you) already picked.";
+  } else if (!seen && finished) {
+    noteKey = "agents.note.notInThisRun";
+    note = "Not needed in this run.";
+  }
   return {
     name,
-    state: skipped ? "skipped" : state,
-    note: skipped ? HUNT_NOTE : null,
+    state: noteKey ? "skipped" : state,
+    note,
+    noteKey,
     desktopUrl,
     screenshotPath,
     steps: steps.slice(-STEPS_PER_TILE),

@@ -294,7 +294,7 @@ export default function AgentTile({
             </ol>
           ) : (
             <div className="grid h-full place-items-center p-6 text-center">
-              <p className="kv-serif text-[20px] text-paper/60">{tile.note ?? (running ? t("agents.starting") : t("agents.waitingToStart"))}</p>
+              <p className="kv-serif text-[20px] text-paper/60">{tile.noteKey ? t(tile.noteKey) : running ? t("agents.starting") : t("agents.waitingToStart")}</p>
             </div>
           )}
 
@@ -357,7 +357,7 @@ export default function AgentTile({
         <div className="kv-card min-w-0 !p-4">
           <p className="kv-label mb-3">{t("agents.section.steps")}</p>
           <ul className="flex flex-col gap-2.5 text-[13px] text-ink">
-            {tile.steps.length === 0 && <li className="text-mute">{tile.note ?? t("agents.noSteps")}</li>}
+            {tile.steps.length === 0 && <li className="text-mute">{tile.noteKey ? t(tile.noteKey) : t("agents.noSteps")}</li>}
             {tile.steps.map((s, i) => {
               // Steps that happened are ticked. While the agent is still working, its newest step is pending.
               const pending = !done && i === tile.steps.length - 1;
