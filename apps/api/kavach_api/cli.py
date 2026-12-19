@@ -41,6 +41,7 @@ AGENT_COLOURS = {
     "librarian": "35",
     "locksmith": "33",
     "translator": "32",
+    "pathfinder": "35",
     "hunter": "34",
     "twin_hunter": "91",
 }

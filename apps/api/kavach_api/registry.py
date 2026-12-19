@@ -18,6 +18,7 @@ DEFAULT_PATHS: dict[str, str] = {
     "twin_hunter": "agents.twin_hunter.agent:TwinHunterAgent",
     "victim_sim": "agents.victim_sim.agent:VictimSimAgent",
     "sweeper": "agents.sweeper.agent:SweeperAgent",
+    "pathfinder": "agents.pathfinder.agent:PathfinderAgent",
 }
 
 

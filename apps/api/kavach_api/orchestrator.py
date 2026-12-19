@@ -421,6 +421,34 @@ def build_scan_graph(run: _Run) -> Any:
         await _persist(run, found, emit)
         return {"findings": found}
 
+    async def pathfinder(state: ScanState) -> dict[str, Any]:
+        """How the site was most likely hacked and why it stayed hacked, from every checker's findings."""
+        try:
+            history = await run.store.domain_history(state["domain"])
+        except Exception:  # noqa: BLE001 - history only sharpens the re-infection check
+            history = []
+        try:
+            peers = [
+                {"site": (r.get("data") or {}).get("site"), "keys": (r.get("data") or {}).get("systemic_keys") or {}}
+                for r in await run.store.root_causes(300)
+            ]
+        except Exception:  # noqa: BLE001 - peers only add the cross-site links
+            peers = []
+        payload = json.dumps(
+            {
+                "target": state["domain"],
+                "scan_id": run.scan_id,
+                "findings": [f.model_dump(mode="json") for f in state.get("findings", [])],
+                "history": history,
+                "peers": [p for p in peers if p["site"] and p["site"] != state["domain"]],
+            },
+            ensure_ascii=False,
+            default=str,
+        )
+        found = await _run_agent(run, "pathfinder", arg=payload, url=state["domain"], emit=emit)
+        await _persist(run, found, emit)
+        return {"findings": found}
+
     async def translator(state: ScanState) -> dict[str, Any]:
         payload = json.dumps(
             {
@@ -458,12 +486,14 @@ def build_scan_graph(run: _Run) -> Any:
     g.add_node("librarian", librarian)
     g.add_node("locksmith", locksmith)
     g.add_node("victim_sim", victim_sim)
+    g.add_node("pathfinder", pathfinder)
     g.add_node("translator", translator)
     g.add_node("finish", finish)
     g.add_edge(START, "prepare")
     for name in (*CHECKERS, "victim_sim"):
         g.add_edge("prepare", name)
-    g.add_edge([*CHECKERS, "victim_sim"], "translator")  # join: waits for every parallel node
+    g.add_edge([*CHECKERS, "victim_sim"], "pathfinder")  # join: waits for every parallel node
+    g.add_edge("pathfinder", "translator")
     g.add_edge("translator", "finish")
     g.add_edge("finish", END)
     return g.compile()
@@ -606,6 +636,56 @@ def build_twins_graph(run: _Run) -> Any:
     g.add_node("summary", summary)
     g.add_edge(START, "twins")
     g.add_edge("twins", "summary")
+    g.add_edge("summary", END)
+    return g.compile()
+
+
+def build_rootcause_graph(run: _Run) -> Any:
+    """Pathfinder alone, on the evidence already stored for a site: no new searches, no browsers."""
+    emit = run.emitter()
+
+    async def trace(state: TwinsState) -> dict[str, Any]:
+        domain = state["domain"]
+        rows = await run.store.domain_findings(domain)
+        findings = [
+            {k: r.get(k) for k in ("agent", "kind", "severity", "summary", "url", "data")}
+            for r in rows if r.get("kind") not in ("root_cause", "report")
+        ]
+        await emit.step(f"Loaded {len(findings)} stored finding(s) about {domain} from earlier hunts and scans")
+        try:
+            history = await run.store.domain_history(domain)
+        except Exception:  # noqa: BLE001
+            history = []
+        try:
+            peers = [
+                {"site": (r.get("data") or {}).get("site"), "keys": (r.get("data") or {}).get("systemic_keys") or {}}
+                for r in await run.store.root_causes(300)
+            ]
+        except Exception:  # noqa: BLE001
+            peers = []
+        payload = json.dumps(
+            {"target": domain, "scan_id": run.scan_id, "findings": findings, "history": history,
+             "peers": [p for p in peers if p["site"] and p["site"] != domain]},
+            ensure_ascii=False, default=str,
+        )
+        found = await _run_agent(run, "pathfinder", arg=payload, url=domain, emit=emit)
+        await _persist(run, found, emit)
+        return {"findings": found}
+
+    async def summary(state: TwinsState) -> dict[str, Any]:
+        found = [f for f in state.get("findings", []) if f.kind == "root_cause"]
+        headline = found[0].summary if found else f"Root cause for {state['domain']}: nothing to trace"
+        await run.store.finish_scan(
+            run.scan_id, risk_score=found[0].severity if found else None, level="unknown", headline=headline
+        )
+        await emit.step(headline)
+        return {}
+
+    g: StateGraph = StateGraph(TwinsState)
+    g.add_node("trace", trace)
+    g.add_node("summary", summary)
+    g.add_edge(START, "trace")
+    g.add_edge("trace", "summary")
     g.add_edge("summary", END)
     return g.compile()
 
@@ -785,3 +865,22 @@ __all__: list[str] = [
     "run_sweep",
     "run_twins",
 ]
+
+
+async def run_root_cause(
+    domain: str,
+    *,
+    store: Store,
+    sinks: Iterable[Sink],
+    ctx: AgentContext,
+    scan_id: str | None = None,
+    registry: Registry | None = None,
+) -> str:
+    """Pathfinder on one site's stored evidence (the 'why was it hacked' backfill). Returns the scan id."""
+    _, host = normalize_target(domain)
+    host = host.removeprefix("www.")
+    sid = scan_id or await create_scan_row(store, target=host, domain=host, kind="rootcause")
+    run = await _make_run(sid, store, sinks, ctx, registry)
+    graph = build_rootcause_graph(run)
+    return await _execute(run, graph, {"scan_id": sid, "domain": host, "findings": []})
+

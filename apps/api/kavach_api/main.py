@@ -36,10 +36,12 @@ from .orchestrator import (
     make_context,
     normalize_target,
     run_hunt,
+    run_root_cause,
     run_scan,
     run_twins,
 )
 from .registry import Registry, default_registry
+from .rootcauses import build_rootcauses
 from .scheduler import recheck_watchlist
 from .sinks import Broadcaster, ReplayRecorder, StoreSink
 from .stats import regions, timeseries
@@ -107,6 +109,15 @@ class ReportedIn(BaseModel):
 
 class TwinsIn(BaseModel):
     domain: str = Field(min_length=1, max_length=253)
+
+
+class RootCauseIn(BaseModel):
+    domain: str = Field(min_length=1, max_length=253)
+
+
+class BackfillIn(BaseModel):
+    domains: list[str] = Field(default_factory=list, max_length=200)
+    redo: bool = False  # also re-trace sites that already have a root cause
 
 
 class SweepIn(BaseModel):
@@ -485,6 +496,50 @@ def create_app(deps: AppDeps | None = None) -> FastAPI:
             host, store=st.store, sinks=st.sinks, ctx=st.ctx, scan_id=scan_id, registry=st.registry,
         )))
         return {"scan_id": scan_id}
+
+    @app.post("/api/rootcause")
+    async def start_root_cause(body: RootCauseIn) -> dict[str, str]:
+        """Pathfinder on one site's stored evidence: how it was most likely hacked and why it stayed hacked."""
+        host = _plain_domain(body.domain).removeprefix("www.")
+        st = app.state
+        scan_id = await create_scan_row(st.store, target=host, domain=host, kind="rootcause")
+        st.broadcaster.open(scan_id)
+        _spawn(app, _background(app, scan_id, run_root_cause(
+            host, store=st.store, sinks=st.sinks, ctx=st.ctx, scan_id=scan_id, registry=st.registry,
+        )))
+        return {"scan_id": scan_id}
+
+    @app.post("/api/rootcause/backfill")
+    async def backfill_root_causes(body: BackfillIn) -> dict[str, Any]:
+        """Trace every confirmed-hacked site from stored evidence, one after another. No searches, no browsers."""
+        st = app.state
+        if body.domains:
+            hosts = [_plain_domain(d).removeprefix("www.") for d in body.domains]
+        else:
+            red = [str(w.get("domain")) for w in await st.store.list_watchlist() if w.get("still_compromised")]
+            red += [str(r["domain"]) for r in await st.store.scan_rows() if r.get("level") == "red"]
+            hosts = [h.lower().removeprefix("www.") for h in red if h and "." in h]
+        hosts = list(dict.fromkeys(hosts))
+        if not body.redo:
+            done = {str((r.get("data") or {}).get("site")) for r in await st.store.root_causes(1000)}
+            hosts = [h for h in hosts if h not in done]
+
+        async def run_all() -> None:
+            for host in hosts:
+                scan_id = await create_scan_row(st.store, target=host, domain=host, kind="rootcause")
+                st.broadcaster.open(scan_id)
+                await _background(app, scan_id, run_root_cause(
+                    host, store=st.store, sinks=st.sinks, ctx=st.ctx, scan_id=scan_id, registry=st.registry,
+                ))
+
+        if hosts:
+            _spawn(app, run_all())
+        return {"queued": len(hosts), "domains": hosts}
+
+    @app.get("/api/rootcauses")
+    async def root_causes() -> dict[str, Any]:
+        """The systemic view: compromise types, likely ways in, why sites stay hacked, and what links them."""
+        return build_rootcauses(await app.state.store.root_causes(1000))
 
     @app.get("/api/campaigns")
     async def campaigns() -> dict[str, Any]:

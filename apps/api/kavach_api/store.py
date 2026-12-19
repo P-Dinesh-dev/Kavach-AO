@@ -17,6 +17,7 @@ from collections.abc import Iterable
 from contextlib import suppress
 from datetime import UTC, date, datetime
 from typing import Any, Protocol
+from urllib.parse import urlsplit
 
 from agents.core.events import Event
 from agents.core.finding import Finding
@@ -191,6 +192,12 @@ class Store(Protocol):
     async def list_lookalikes(self, limit: int = 200) -> list[dict[str, Any]]: ...
 
     async def confirmed_findings(self, limit: int = 2000) -> list[dict[str, Any]]: ...
+
+    async def domain_history(self, domain: str, limit: int = 20) -> list[dict[str, Any]]: ...
+
+    async def root_causes(self, limit: int = 500) -> list[dict[str, Any]]: ...
+
+    async def domain_findings(self, domain: str, limit: int = 400) -> list[dict[str, Any]]: ...
 
     async def ping(self) -> bool: ...
 
@@ -402,6 +409,41 @@ class MemoryStore:
             for f in findings
             if f["kind"] in CONFIRMED_KINDS
         ]
+        rows.sort(key=lambda r: (r["created_at"], r["id"]), reverse=True)
+        return rows[:limit]
+
+    async def domain_history(self, domain: str, limit: int = 20) -> list[dict[str, Any]]:
+        """Finished full scans of this domain, oldest first: [{level, started}] (re-infection check)."""
+        rows = [
+            {"level": r["level"], "started": r["started"]}
+            for r in self._scans.values()
+            if r["kind"] == "scan" and r["domain"] == domain and r.get("status") == "done"
+        ]
+        rows.sort(key=lambda r: r["started"] or datetime.min.replace(tzinfo=UTC))
+        return rows[-limit:]
+
+    async def root_causes(self, limit: int = 500) -> list[dict[str, Any]]:
+        """Pathfinder results, newest first: [{id, scan_id, url, summary, data, created_at}]."""
+        rows = [
+            {"id": f["id"], "scan_id": sid, "url": f.get("url"), "summary": f["summary"], "data": f["data"],
+             "created_at": f["created_at"]}
+            for sid, findings in self._findings.items()
+            for f in findings
+            if f["kind"] == "root_cause"
+        ]
+        rows.sort(key=lambda r: (r["created_at"], r["id"]), reverse=True)
+        return rows[:limit]
+
+    async def domain_findings(self, domain: str, limit: int = 400) -> list[dict[str, Any]]:
+        """Every finding about this domain or its subdomains, from full scans and hunts alike, newest first."""
+        d = domain.lower().removeprefix("www.")
+        rows: list[dict[str, Any]] = []
+        for sid, findings in self._findings.items():
+            scan_domain = str((self._scans.get(sid) or {}).get("domain") or "").lower().removeprefix("www.")
+            for f in findings:
+                host = (urlsplit(f.get("url") or "").hostname or str(f.get("url") or "")).lower()
+                if scan_domain == d or host == d or host.endswith("." + d):
+                    rows.append({k: f.get(k) for k in _CONFIRMED_FIELDS})
         rows.sort(key=lambda r: (r["created_at"], r["id"]), reverse=True)
         return rows[:limit]
 
@@ -645,6 +687,34 @@ class PgStore:
             f"select {', '.join(_CONFIRMED_FIELDS)} from findings where kind = any($1::text[]) "
             "order by created_at desc, id desc limit $2",
             list(CONFIRMED_KINDS), limit,
+        )
+        return [_record(r) for r in rows]
+
+    async def domain_history(self, domain: str, limit: int = 20) -> list[dict[str, Any]]:
+        rows = await self._pool.fetch(
+            "select level, started from scans where kind = 'scan' and domain = $1 and status = 'done' "
+            "order by started desc limit $2",
+            domain, limit,
+        )
+        return [_record(r) for r in reversed(rows)]
+
+    async def root_causes(self, limit: int = 500) -> list[dict[str, Any]]:
+        rows = await self._pool.fetch(
+            "select id, scan_id, url, summary, data, created_at from findings where kind = 'root_cause' "
+            "order by created_at desc, id desc limit $1",
+            limit,
+        )
+        return [_record(r) for r in rows]
+
+    async def domain_findings(self, domain: str, limit: int = 400) -> list[dict[str, Any]]:
+        d = domain.lower().removeprefix("www.")
+        rows = await self._pool.fetch(
+            f"select {', '.join('f.' + c for c in _CONFIRMED_FIELDS)} from findings f join scans s on s.id = f.scan_id "
+            "where lower(s.domain) in ($1, 'www.' || $1) "
+            "or lower(split_part(split_part(split_part(f.url, '://', 2), '/', 1), ':', 1)) = $1 "
+            "or lower(split_part(split_part(split_part(f.url, '://', 2), '/', 1), ':', 1)) like '%.' || $1 "
+            "order by f.created_at desc, f.id desc limit $2",
+            d, limit,
         )
         return [_record(r) for r in rows]
 
