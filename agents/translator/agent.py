@@ -13,6 +13,7 @@ from agents.core import BaseAgent, Emitter, Finding, LLMError, Verdict
 
 from .certin import build_evidence_pack, report_dir
 from .fallback import fallback_report
+from .pdf import build_certin_pdf
 from .prompts import english_prompt
 from .render import render_report
 from .risk import risk_score
@@ -138,35 +139,15 @@ class TranslatorAgent(BaseAgent):
         folder: Path,
         emit: Emitter,
     ) -> Path | None:
-        try:
-            import weasyprint
-        except ImportError:
-            await self.step(emit, "PDF skipped: WeasyPrint not installed")
-            return None
-        except OSError as e:  # installed, but its native libraries (Pango/Cairo) are missing
-            await self.step(emit, f"PDF skipped: WeasyPrint cannot load its native libraries ({e})")
-            return None
-
-        # The PDF runs without the API, so screenshot links must point at files on disk.
-        html = render_report(
-            site,
-            verdict,
-            findings,
-            en_text,
-            te_text,
-            evidence_dir=self.settings.evidence_dir,
-            img_prefix=self.settings.evidence_dir.as_uri() + "/",
-        )
         pdf_path = folder / "report.pdf"
+        await self.step(emit, "Building the CERT-In PDF report")
         try:
-            await asyncio.to_thread(_write_pdf, weasyprint, html, folder, pdf_path)
+            await asyncio.to_thread(
+                build_certin_pdf, pdf_path, site, verdict, findings, en_text, te_text, self.settings.evidence_dir
+            )
         except Exception as e:  # noqa: BLE001 - the HTML report is still saved
-            await self.step(emit, f"PDF skipped: WeasyPrint failed ({type(e).__name__})")
+            await self.step(emit, f"CERT-In PDF failed ({type(e).__name__}); the HTML report is still saved")
             return None
         await self.step(emit, "PDF report saved")
         return pdf_path
-
-
-def _write_pdf(weasyprint: Any, html: str, base_dir: Path, out: Path) -> None:
-    weasyprint.HTML(string=html, base_url=str(base_dir)).write_pdf(str(out))
 

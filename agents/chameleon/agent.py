@@ -33,6 +33,8 @@ PROFILE_ORDER = ("desktop", "googlebot", "mobile_google")
 LABELS = {"desktop": "Desktop", "googlebot": "Googlebot", "mobile_google": "Mobile-Google"}
 JUDGE_CHAR_LIMIT = 6000
 SPAM_KINDS = frozenset({"cloaking", "injected_spam", "redirect_hijack"})
+DIFF_KINDS = SPAM_KINDS  # findings that carry the view diffs in data["diffs"]
+MAX_DIFF_HUNKS = 60
 FINDING_KIND = {
     "cloaking": "cloaking",
     "injected_spam": "injected_spam",
@@ -288,6 +290,31 @@ def severity_for(kind: str, views: dict[str, View]) -> int:
     return 0
 
 
+def _view_diffs(results: dict[str, Any], diff: Any) -> list[dict[str, Any]]:
+    """Sentence diffs of Googlebot and Mobile-Google against the Desktop view (empty when Desktop has no HTML)."""
+    from tools.textdiff import view_diff
+
+    desktop = results.get("desktop")
+    if desktop is None or not desktop.html:
+        return []
+    desktop_text = diff.visible_text(desktop.html)
+    out: list[dict[str, Any]] = []
+    for p in ("googlebot", "mobile_google"):
+        other = results.get(p)
+        if other is None or not other.html:
+            continue
+        out.append(
+            view_diff(
+                desktop_text,
+                diff.visible_text(other.html),
+                a_label=LABELS["desktop"],
+                b_label=LABELS[p],
+                max_lines=MAX_DIFF_HUNKS,
+            )
+        )
+    return out
+
+
 def _clean_excerpt(block: str, limit: int) -> str:
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", block)).strip()[:limit]
 
@@ -370,6 +397,10 @@ class ChameleonAgent(BaseAgent):
                 findings.append(
                     self._finding(url, host, views, comparisons, soft, ai, extra, extra_decision, scoring.is_official)
                 )
+        diffs = _view_diffs(results, diff)
+        for f in findings:
+            if f.kind in DIFF_KINDS and diffs:
+                f.data["diffs"] = diffs  # what Googlebot and Mobile-Google show that the desktop view does not
         return findings
 
     async def _soft404(self, host: str, emit: Emitter) -> Any:

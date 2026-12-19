@@ -183,7 +183,7 @@ async def test_evidence_pack_contents_and_offline_screenshot_links(settings):
     with zipfile.ZipFile(zip_path) as zf:
         names = set(zf.namelist())
         assert {"report.html", "findings.json", "email.txt", "screenshots/chameleon-1.png"} <= names
-        assert "report.pdf" not in names
+        assert "report.pdf" in names  # the CERT-In format PDF (ReportLab) travels with the pack
         html = zf.read("report.html").decode("utf-8")
         assert "screenshots/chameleon-1.png" in html
         assert "/api/evidence/" not in html

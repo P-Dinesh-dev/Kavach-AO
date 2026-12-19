@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import json
 import sys
-import types
 from pathlib import Path
 
 import httpx
@@ -195,35 +194,25 @@ async def test_html_report_is_written_with_telugu_section_and_findings(settings,
     assert "/api/evidence/scan1/chameleon-1.png" in html
 
 
-async def test_pdf_is_skipped_gracefully_without_weasyprint(settings, shot, monkeypatch):
-    monkeypatch.setitem(sys.modules, "weasyprint", None)  # makes `import weasyprint` raise ImportError
-    findings, events = await run_agent(settings, FakeLLM(), payload(make_findings(shot)))
-
-    assert "PDF skipped: WeasyPrint not installed" in steps(events)
-    assert not any(p.endswith(".pdf") for p in findings[0].evidence)
-
-
-async def test_pdf_is_written_when_weasyprint_is_available(settings, shot, monkeypatch):
-    seen: dict[str, str] = {}
-
-    class FakeHTML:
-        def __init__(self, string: str, base_url: str):
-            seen["html"] = string
-
-        def write_pdf(self, path: str) -> None:
-            Path(path).write_bytes(b"%PDF-fake")
-
-    fake = types.ModuleType("weasyprint")
-    fake.HTML = FakeHTML  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "weasyprint", fake)
-
+async def test_certin_pdf_is_written_with_reportlab(settings, shot):
     findings, events = await run_agent(settings, FakeLLM(), payload(make_findings(shot)))
 
     pdf = settings.data_dir / "reports" / SCAN / "report.pdf"
-    assert pdf.read_bytes() == b"%PDF-fake"
+    assert pdf.read_bytes().startswith(b"%PDF")
     assert str(pdf) in findings[0].evidence
-    assert "file:///" in seen["html"]  # PDF screenshots point at files, not at the API
-    assert "PDF report saved" in steps(events)
+    assert "Building the CERT-In PDF report" in steps(events)
+
+
+async def test_pdf_failure_never_fails_the_report(settings, shot, monkeypatch):
+    import agents.translator.agent as agent_mod
+
+    def boom(*_a, **_k):
+        raise RuntimeError("font missing")
+
+    monkeypatch.setattr(agent_mod, "build_certin_pdf", boom)
+    findings, _events = await run_agent(settings, FakeLLM(), payload(make_findings(shot)))
+    assert findings[0].kind == "report"
+    assert not any(p.endswith(".pdf") for p in findings[0].evidence)
 
 
 async def test_report_finding_and_verdict_event(settings, shot):
