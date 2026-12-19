@@ -26,6 +26,7 @@ import tools.dns as dns_tool
 import tools.fingerprint as fingerprint_tool
 import tools.http as http_tool
 import tools.scoring as scoring_tool
+import tools.sitemap as sitemap_tool
 from agents.core import BaseAgent, Emitter, Finding, LLMError
 from agents.locksmith import outdated, prompts, schemas, signatures
 from tools.models import FetchResult
@@ -39,6 +40,8 @@ MAX_CONTENT_SWEEP = 40  # live subdomain homepages read once as Googlebot
 CONTENT_SWEEP_CONCURRENCY = 8
 CONTENT_SWEEP_TIMEOUT_S = 20.0
 MAX_PAGE_SWEEP = 80  # inner pages linked from the main homepage, read once as Googlebot
+SITEMAP_BUDGET_S = 15.0  # robots.txt + the site's own sitemaps, read in parallel with the homepage
+MAX_SITEMAP_PAGES = 30  # sitemap entries added to the inner-page sweep, spam-named ones first
 # Each sweep gets its own wall-clock budget inside the agent's time limit; pages not read in time are
 # listed as unchecked (never "clean") instead of failing the whole agent (svpec.edu.in, Dec 2026).
 SUB_SWEEP_BUDGET_S = 60.0
@@ -97,9 +100,11 @@ class _Signals:
     unchecked: list[str] = field(default_factory=list)  # checks that failed: never report clean
     sub_spam: list[_SubSpam] = field(default_factory=list)  # live subdomains serving injected spam
     page_spam: list[_SubSpam] = field(default_factory=list)  # inner pages with planted gambling text
+    spam_sitemaps: list[str] = field(default_factory=list)  # sitemap files whose own names are gambling spam
 
     def has_signal(self) -> bool:
-        return bool(self.flagged or self.dangling or self.old_software or self.sub_spam or self.page_spam)
+        return bool(self.flagged or self.dangling or self.old_software or self.sub_spam or self.page_spam
+                    or self.spam_sitemaps)
 
 
 async def _gather_within(coros: list, budget_s: float) -> tuple[list, int]:
@@ -248,6 +253,18 @@ def _rule_rank(sig: _Signals) -> list[dict]:
                 "admin and database password, and update the CMS and its plugins.",
             }
         )
+    if sig.spam_sitemaps:
+        names = ", ".join(urlsplit(u).path for u in sig.spam_sitemaps[:3])
+        ranked.append(
+            {
+                "vector": f"Spam sitemap registered on the site: {names}",
+                "likelihood": 0.75,
+                "why": "Someone with write access to the web server added a gambling-named sitemap so Google "
+                "discovers and indexes the planted pages; site owners never create these.",
+                "fix": "Delete the sitemap file and its robots.txt line, find the planted pages it lists, change "
+                "every admin, FTP and hosting password, and update the CMS and plugins.",
+            }
+        )
     if sig.header_gaps:
         ranked.append(
             {
@@ -268,6 +285,7 @@ def _signal_lines(sig: _Signals) -> list[str]:
         lines.append(f"Software: {h.cms} {h.version} (safe from {h.min_safe})")
     lines += [f"Injected spam on subdomain {x.url}: {', '.join(x.terms)}" for x in sig.sub_spam]
     lines += [f"Planted gambling text on page {x.url}: {', '.join(x.terms)}" for x in sig.page_spam]
+    lines += [f"Site's own robots.txt/sitemap index lists a spam-named sitemap: {u}" for u in sig.spam_sitemaps]
     if sig.header_gaps:
         lines.append(f"Missing security headers: {', '.join(sig.header_gaps)}")
     if sig.server:
@@ -565,17 +583,24 @@ class LocksmithAgent(BaseAgent):
         pages: dict[str, FetchResult],
         deadline: float,
     ) -> None:
-        """Read the inner pages linked from the homepage once as Googlebot and record planted gambling text."""
+        """Read the inner pages linked from the homepage, plus the site's own sitemap entries, once as Googlebot
+        and record planted gambling text."""
+        site_map = asyncio.create_task(self._sitemap_pages(domain, emit, sig))
         home = pages.get(home_url)  # already read by the subdomain sweep when the apex host was live
         if home is None:
             try:
                 home = await asyncio.wait_for(
                     http_tool.fetch_seen(home_url, timeout=CONTENT_SWEEP_TIMEOUT_S), 2 * CONTENT_SWEEP_TIMEOUT_S + 5
                 )
-            except Exception:  # noqa: BLE001 - no homepage, nothing to follow
-                return
-            pages[home_url] = home
+            except Exception:  # noqa: BLE001 - no homepage: only the sitemap entries are left to follow
+                home = None
+            if home is not None:
+                pages[home_url] = home
+        if home is None:
+            home = FetchResult(url=home_url, final_url=home_url, status=0, html="", profile="googlebot")
         links = inner_links(home.html or "", home.final_url or home_url, domain)
+        from_sitemap = await site_map
+        links = list(dict.fromkeys([*from_sitemap, *links]))[: MAX_PAGE_SWEEP + MAX_SITEMAP_PAGES]
         if not links:
             return
         # A site that refused the fake Googlebot on its homepage refuses it everywhere: read the inner
@@ -614,6 +639,25 @@ class LocksmithAgent(BaseAgent):
         if sig.page_spam:
             await self.step(emit, f"Found planted gambling text on {len(sig.page_spam)} page(s): "
                             + ", ".join(s.name for s in sig.page_spam[:5]))
+
+    async def _sitemap_pages(self, domain: str, emit: Emitter, sig: _Signals) -> list[str]:
+        """Page URLs from the site's own robots.txt and sitemaps (passive: only those public files are read).
+
+        Spam-named entries come first. Spam-named sitemap files are recorded as a signal and never fetched."""
+        try:
+            read = await asyncio.wait_for(sitemap_tool.read_site(domain), SITEMAP_BUDGET_S)
+        except Exception:  # noqa: BLE001 - no sitemap is not evidence either way
+            return []
+        sig.spam_sitemaps = read.suspicious_sitemaps[:10]
+        ranked = sorted(read.urls, key=lambda u: -sitemap_tool.path_score(u).score)
+        picked = ranked[:MAX_SITEMAP_PAGES]
+        odd = sum(1 for u in picked if sitemap_tool.path_score(u).score > 0)
+        await self.step(
+            emit,
+            f"Sitemaps: read {len(read.sitemaps)} file(s), {len(read.urls)} page(s) listed, "
+            f"{odd} with spam-like names, {len(sig.spam_sitemaps)} spam-named sitemap(s)",
+        )
+        return picked
 
     async def _entry_point(self, sig: _Signals, emit: Emitter) -> Finding:
         rules = _rule_rank(sig)

@@ -75,6 +75,16 @@ class World:
         monkeypatch.setattr("tools.dns.resolve_many", resolve_many)
         monkeypatch.setattr("tools.http.fetch", fetch)
         monkeypatch.setattr("tools.fingerprint.fingerprint", fingerprint)
+        sitemap_urls = list(getattr(self, "sitemap_urls", []))
+        spam_maps = list(getattr(self, "spam_sitemaps", []))
+
+        async def read_site(domain, **kw):
+            from tools.sitemap import SiteRead
+
+            return SiteRead(host=domain, urls=sitemap_urls, sitemaps=["https://x/sitemap.xml"] if sitemap_urls else [],
+                            suspicious_sitemaps=spam_maps, reachable=True)
+
+        monkeypatch.setattr("tools.sitemap.read_site", read_site)
 
 
 def make_agent(tmp_path, llm=None) -> LocksmithAgent:
@@ -513,3 +523,15 @@ def test_inner_links_puts_spam_like_pages_first_and_keeps_page_order_otherwise()
     links = inner_links(html, "https://www.x.ac.in/", "x.ac.in", limit=3)
     assert links[0] == "https://www.x.ac.in/news/rummy-game-apk-1bP2Nw.htm"
     assert links[1:] == ["https://www.x.ac.in/about", "https://www.x.ac.in/admissions"]
+
+
+async def test_sitemap_entries_are_swept_and_spam_named_sitemaps_are_signals(tmp_path, monkeypatch):
+    world = World()
+    world.sitemap_urls = [f"https://{DOMAIN}/about", f"https://{DOMAIN}/slot-gacor-maxwin"]
+    world.spam_sitemaps = [f"https://{DOMAIN}/sitemap-casino.xml"]
+    world.install(monkeypatch)
+    findings = await make_agent(tmp_path).run(DOMAIN, null_emitter())
+    assert f"https://{DOMAIN}/slot-gacor-maxwin" in world.fetched  # sitemap page read, spam-named first
+    assert not any("sitemap-casino" in u for u in world.fetched)  # spam-named sitemap never fetched
+    entry = by_kind(findings, "entry_point")
+    assert entry and "sitemap" in str(entry[0].data).lower()
