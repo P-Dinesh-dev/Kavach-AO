@@ -17,7 +17,9 @@ from tools.models import Score
 _ID_TERMS = ("gacor", "togel", "maxwin", "situs slot", "slot88", "slot online", "toto", "judi", "rtp live", "bandar")
 # Indian betting and rummy spam (seen on NDMC and Odisha pages)
 _IN_TERMS = ("rummy", "satta", "matka", "teen patti", "aviator", "dpboss", "betting", "casino")
-GAMBLING_TERMS: tuple[str, ...] = _ID_TERMS + _IN_TERMS
+# European casino link spam (seen on tnurbantree.tn.gov.in, Dec 2026: a Finnish "bonus weekend" casino promo)
+_EU_TERMS = ("kasino", "nettikasino", "kasyno", "spielothek", "apuestas")
+GAMBLING_TERMS: tuple[str, ...] = _ID_TERMS + _IN_TERMS + _EU_TERMS
 ADULT_TERMS: tuple[str, ...] = ("porn", "xvideos", "xnxx")
 MONEY_TERMS: tuple[str, ...] = ("real money", "earn money", "bonus", "withdraw", "free spins", "jackpot")
 APP_TERMS: tuple[str, ...] = ("apk", "app store", "apps on google play")
@@ -135,12 +137,23 @@ def _url_parts(url: str) -> tuple[list[str], bool, bool]:
     # Whole runs of up to 3 neighbouring tokens ("teen-patti" -> "teenpatti"). A term must never straddle a
     # separator: "celebrations-at-tank" must not read as "satta", nor "giga-corridor" as "gacor".
     runs = {"".join(tokens[i:j]) for i in range(len(tokens)) for j in range(i + 1, min(i + 3, len(tokens)) + 1)}
+    keys = [(term, _compact(term)) for term in SPAM_TERMS]
+    long_keys = [k for _, k in keys if len(k) >= 5]
+
+    def glued(key: str, token: str) -> bool:
+        """Spam slugs glue words ("sattamatka", "slotgacor"): a term inside a longer token counts only when it
+        starts or ends the token, or the token holds a second spam term. "itisattari" (an ITI in Goa) is not
+        "satta" (Dec 2026 false alarm)."""
+        if key not in token:
+            return False
+        if token.startswith(key) or token.endswith(key):
+            return True
+        return any(other != key and other in token for other in long_keys)
+
     terms: list[str] = []
-    for term in SPAM_TERMS:
-        key = _compact(term)
+    for term, key in keys:
         if len(key) >= 5:
-            # Inside one token (spam slugs glue words: "sattamatka", "slotgacor") or exactly a run of tokens.
-            if key in runs or any(key in token for token in tokens):
+            if key in runs or any(glued(key, token) for token in tokens):
                 terms.append(term)
         elif key in tokens:
             terms.append(term)

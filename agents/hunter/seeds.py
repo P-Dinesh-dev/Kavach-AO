@@ -28,6 +28,8 @@ KEYWORD_GROUPS: tuple[str, ...] = (
     '"slot dana"',
     "maxwin",
     '"togel online"',
+    'kasino OR nettikasino OR kasyno',  # European casino link spam (tnurbantree.tn.gov.in, Dec 2026)
+    '"casino bonus" OR "free spins"',
 )
 
 # Parent domains for certificate-log checks, in addition to domains seen in results.
