@@ -1,5 +1,5 @@
 import type { Event } from "@/lib/types";
-import { agentNames, agentStats, agentTile, findingsOf, followUpDomains, reportText, screenshotsOf, verdictOf } from "@/lib/derive";
+import { agentNames, agentStats, agentTile, findingsOf, followUpDomains, reportText, rootCauseOf, screenshotsOf, verdictOf } from "@/lib/derive";
 import { reportUrl } from "@/lib/api";
 import { formatTime } from "@/lib/format";
 import { Pulse } from "@/components/ui";
@@ -11,6 +11,7 @@ import HunterOrigin from "./HunterOrigin";
 import FindingsList from "./FindingsList";
 import LiveFeed from "./LiveFeed";
 import ReportPanel from "./ReportPanel";
+import RootCausePanel from "./RootCausePanel";
 import VerdictBox from "./VerdictBox";
 
 const FINISHED = new Set(["done", "failed", "skipped"]);
@@ -31,6 +32,7 @@ export default function AgentTheatre({ scanId, events }: { scanId: string; event
   const report = reportText(events);
   const verdict = verdictOf(events);
   const followUps = followUpDomains(events);
+  const rootCause = rootCauseOf(events, scanId);
   const writesReport = tiles.some(({ tile }) => tile.name === "translator" && tile.state !== "skipped");
 
   const finished = tiles.filter((t) => FINISHED.has(t.tile.state ?? "")).length;
@@ -117,6 +119,9 @@ export default function AgentTheatre({ scanId, events }: { scanId: string; event
       </section>
 
       {verdict && <VerdictBox scanId={scanId} verdict={verdict} />}
+
+      {/* Pathfinder: how it was most likely hacked and why it stayed hacked */}
+      {rootCause && <RootCausePanel rc={rootCause} />}
 
       {/* the report sits right under the verdict; hunts link the full scans that write theirs */}
       {report || writesReport ? (

@@ -176,3 +176,58 @@ export interface LookalikeRow {
   first_seen: string | null;
   verdict: string;
 }
+
+// ---- Pathfinder root causes (GET /api/rootcauses) ------------------------------------------------
+
+export interface RootCauseEntry {
+  vector: string;
+  detail: string;
+  score: number;
+  confidence: "high" | "medium" | "low" | string;
+  evidence: string[];
+}
+
+export interface RootCauseSite {
+  site: string;
+  scan_id: string | null;
+  created_at: string | null;
+  summary: string | null;
+  compromise_type: string | null;
+  compromise_label: string | null;
+  entry: RootCauseEntry[];
+  entry_category: string;
+  flags: string[];
+  why_unfixed: string[];
+  malware_location: string[];
+  checklist: string[];
+  mechanism: string[];
+  hacked_hosts: { host: string; role: string; reason: string }[];
+  first_seen: string | null;
+  days_hidden: number | null;
+  spam_kit: { title_template?: string | null; path_prefixes?: string[]; destinations?: string[]; pages_seen?: number };
+  narrative: string;
+}
+
+export interface RootCauseCount {
+  key: string;
+  label: string;
+  count: number;
+}
+
+export interface RootCauseCluster {
+  kind: string;
+  value: string;
+  sites: string[];
+  count: number;
+}
+
+export interface RootCauses {
+  sites: RootCauseSite[];
+  total: number;
+  by_type: Record<string, number>;
+  by_entry: RootCauseCount[];
+  by_flag: RootCauseCount[];
+  dwell: { dated: number; median_days: number | null; max_days: number | null; max_site: string | null };
+  clusters: RootCauseCluster[];
+  findings: string[];
+}

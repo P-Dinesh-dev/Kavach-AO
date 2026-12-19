@@ -7,6 +7,7 @@ import type {
   Event,
   LookalikeRow,
   RegionRow,
+  RootCauses,
   Scan,
   ScanDetail,
   Stats,
@@ -105,6 +106,21 @@ export function getLookalikes(): Promise<LookalikeRow[]> {
 
 // The API serves files under the evidence dir only. Accepts a relative path
 // ("scan_id/shot.png") or an absolute one containing ".../evidence/...".
+// ---- Pathfinder: how sites were hacked and why they stayed hacked ----------------------------------
+
+export function getRootCauses(): Promise<RootCauses> {
+  return request("/api/rootcauses");
+}
+
+export function startRootCause(domain: string): Promise<{ scan_id: string }> {
+  return request("/api/rootcause", { method: "POST", body: JSON.stringify({ domain }) });
+}
+
+/** Trace every confirmed-hacked site from stored evidence (no searches, no browsers). */
+export function backfillRootCauses(redo = false): Promise<{ queued: number; domains: string[] }> {
+  return request("/api/rootcause/backfill", { method: "POST", body: JSON.stringify({ domains: [], redo }) });
+}
+
 export function evidenceUrl(path: string): string {
   let clean = path.replace(/\\/g, "/");
   const marker = clean.lastIndexOf("evidence/");

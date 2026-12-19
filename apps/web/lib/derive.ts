@@ -1,10 +1,10 @@
 // Pure functions that turn a list of events into what the theatre shows.
 // No React here, so the UI can be reskinned without touching this logic.
 
-import type { Event, Finding, Level, ScreenshotData, Verdict } from "./types";
+import type { Event, Finding, Level, RootCauseSite, ScreenshotData, Verdict } from "./types";
 
 export const CHECKERS = ["chameleon", "librarian", "locksmith"];
-const AGENT_ORDER = ["hunter", "chameleon", "librarian", "locksmith", "translator"];
+const AGENT_ORDER = ["hunter", "chameleon", "librarian", "locksmith", "victim_sim", "pathfinder", "translator"];
 const HIDDEN_AGENTS = new Set(["orchestrator"]);
 const LEVELS: Level[] = ["green", "amber", "red", "unknown"];
 const STEPS_PER_TILE = 5;
@@ -259,4 +259,31 @@ export function followUpDomains(events: Event[]): { domains: string[]; ts: strin
     }
   }
   return { domains: [], ts: null };
+}
+
+/** Pathfinder's root cause from the events (its "root_cause" finding), shaped like a /api/rootcauses site. */
+export function rootCauseOf(events: Event[], scanId: string | null = null): RootCauseSite | null {
+  const f = findingsOf(events).find((x) => x.agent === "pathfinder" && x.kind === "root_cause");
+  if (!f) return null;
+  const d = f.data as Partial<RootCauseSite> & { entry?: RootCauseSite["entry"] };
+  return {
+    site: d.site ?? f.url ?? "",
+    scan_id: scanId,
+    created_at: f.created_at,
+    summary: f.summary,
+    compromise_type: d.compromise_type ?? null,
+    compromise_label: d.compromise_label ?? null,
+    entry: Array.isArray(d.entry) ? d.entry : [],
+    entry_category: "",
+    flags: Array.isArray(d.flags) ? d.flags : [],
+    why_unfixed: Array.isArray(d.why_unfixed) ? d.why_unfixed : [],
+    malware_location: Array.isArray(d.malware_location) ? d.malware_location : [],
+    checklist: Array.isArray(d.checklist) ? d.checklist : [],
+    mechanism: Array.isArray(d.mechanism) ? d.mechanism : [],
+    hacked_hosts: Array.isArray(d.hacked_hosts) ? d.hacked_hosts : [],
+    first_seen: d.first_seen ?? null,
+    days_hidden: typeof d.days_hidden === "number" ? d.days_hidden : null,
+    spam_kit: d.spam_kit ?? {},
+    narrative: typeof d.narrative === "string" ? d.narrative : "",
+  };
 }

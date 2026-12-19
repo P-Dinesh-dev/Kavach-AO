@@ -18,6 +18,7 @@ const ROLE: Record<string, string> = {
   victim_sim: "Follows a Google result like a real visitor",
   sweeper: "Reads official sitemaps for spam paths",
   twin_hunter: "Looks for lookalike domains",
+  pathfinder: "Works out how the site was hacked and why it stayed hacked",
 };
 
 // Only Chameleon (and the Victim Simulator) drive a real browser. The others work through
@@ -27,6 +28,7 @@ const NO_BROWSER: Record<string, string> = {
   librarian: "No browser screen: Librarian works through search results. Live log:",
   locksmith: "No browser screen: Locksmith reads public records. Live log:",
   translator: "No browser screen: Translator writes the report. Live log:",
+  pathfinder: "No browser screen: Pathfinder reads public records (software versions, vulnerability databases, web archives, DNS). Live log:",
 };
 
 const PROFILE: Record<string, string> = {
