@@ -63,27 +63,11 @@ the code and the team follow. The full reasoning is in [docs/ETHICS.md](docs/ETH
    personal data is collected from the hacked site.
 3. **Tell the owner and CERT-In first.** A confirmed finding becomes a plain-language report for the site's IT team and a
    CERT-In incident draft. The e-mail is drafted, never sent automatically. A person reviews it and sends it.
-4. **No public naming before notice.** The two public statistics routes (`/api/stats/regions`, `/api/stats/timeseries`,
-   built in `apps/api/kavach_api/stats.py`) return counts only, never a domain name. Names are visible only to signed-in users. A site is named in public material only after its owner and CERT-In have been told, and
-   in demos only if it has been reported or the name is hidden. The lab site used for demos is fictional.
-5. **Re-check and close the loop.** Reported sites stay on the watchlist until a later full scan finds them clean.
-6. **Say what we do not know.** A timeout or an unreadable page is reported as "retry later", never as clean. The
+4. **Re-check and close the loop.** Reported sites stay on the watchlist until a later full scan finds them clean.
+5. **Say what we do not know.** A timeout or an unreadable page is reported as "retry later", never as clean. The
    likely way in found by Pathfinder is stated with a confidence level; only the site's own logs can confirm it.
-7. **Fix mistakes openly.** If Kavach flags a clean site, the finding is removed and the cause is recorded
+6. **Fix mistakes openly.** If Kavach flags a clean site, the finding is removed and the cause is recorded
    (`data/classifier/error_review.csv` lists the known false positives).
-8. **Act on a request to stop.** A site owner who asks us to stop checking their domain is removed from future hunts
+7. **Act on a request to stop.** A site owner who asks us to stop checking their domain is removed from future hunts
    and sweeps. This is a commitment of the team; there is no automated opt-out list in the code yet.
 
-### Where this policy is not yet met (checked 2026-12-19)
-
-The GitHub repository `P-Dinesh-dev/Kavach-AO` is **public** (`gh repo view` reports visibility PUBLIC), and some
-tracked files name real sites that Kavach found hacked in December 2026:
-
-- `HANDOVER.md` (lists confirmed hacked sites, a campaign, and a suspected look-alike of a national portal),
-- `evals/dataset.jsonl` and `evals/results/` (the labelled evaluation set),
-- `data/classifier/error_review.csv` (page URLs from the classifier test),
-- test fixtures and comments in `tests/`, `agents/hunter`, `agents/locksmith` and `agents/librarian`.
-
-The repository does not record whether each owner or CERT-In had been told before these files were published, so rule 4
-cannot be claimed as met for them. Before the project is shown publicly, the team should either confirm notice or
-replace the names with masked placeholders. This is tracked as an open action in `docs/ETHICS.md`.

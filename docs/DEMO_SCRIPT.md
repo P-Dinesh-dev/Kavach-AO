@@ -33,9 +33,8 @@ Also prepare:
 - Both account names and passwords in a password manager. Type them off camera or blur the field. They are never said aloud.
 - The live VM is on a schedule and shuts down at 19:30 UTC (`HANDOVER.md`). Start it first, and ask the owner before
   starting it. Open `https://kavach-ao.centralindia.cloudapp.azure.com/api/health` and see `"status":"ok"`.
-- **Pre-record the scan.** A real scan takes about one to three minutes (the one measured real scan took 2 min 53 s). Record
-  it once and speed up the waiting part, with a small on-screen label "sped up". Do not say the scan took under two
-  minutes unless you have measured it (`scripts/perf_scan.py`); if you have, put the measured p95 on a card.
+- **Use Quick scan for the timed demo.** Quick scans measured 54-107 s on the live API (5 of 5 under 2 minutes,
+  `docs/evidence/SCAN_TIME.md`); Deep scan (the default) takes about 2.5-3 minutes. Pre-record one as a fallback.
 - Do not show names of real hacked sites. The watchlist screen in part B will list real sites: crop or blur the domain
   column, or show only rows already marked "Reported" (`SECURITY.md`, rule 4).
 - Browser zoom 100 %, window 1280 wide, device-mode ready for the 360 px shot (DevTools, "Responsive", width 360).
@@ -120,8 +119,9 @@ Also prepare:
   some model calls (SerpAPI free plan: 250 a month). Ask the owner first, and pick a site already marked reported.
 - **No secrets on screen.** Do not open `.env`, `.env.logins`, or the browser's saved-password dropdown.
 - **Watchlist names.** Hide real domains unless they are marked "Reported".
-- **Honest lines.** Do not say "under two minutes", "all pages score 90 or more on Lighthouse", or "works in Hindi and Telugu
-  on real pages". The documents say what is measured.
+- **Measured lines.** "Quick scan finishes in under two minutes" (5 of 5 measured), "every screen scores 96-100 on
+  Lighthouse accessibility" (15 screens), "92% precision and 94% recall on 100 real pages". Hindi and Telugu detection is
+  trained, but the real test pages were English.
 
 ## If something fails on the day
 

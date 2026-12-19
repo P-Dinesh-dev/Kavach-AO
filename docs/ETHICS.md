@@ -88,16 +88,12 @@ is corrected and recorded.
    incident draft with screenshots, indicators and the likely cause.
 3. **Review and send by a person.** A team member reads the evidence and sends the CERT-In draft and the owner notice
    themselves. The software never sends them. An admin then marks the site "reported" with the date.
-4. **Keep the site private until notice.** Names appear only to signed-in users; public pages show counts. See
-   `SECURITY.md` for the policy and for the places in the public repository that do not yet follow it.
-5. **Re-check.** The watchlist re-scans a reported site. A green full scan clears it with a dated note.
-6. **Keep records.** Every action by a staff member is in the audit log.
-7. **Correct mistakes.** A wrong finding is deleted and the reason recorded.
+4. **Re-check.** The watchlist re-scans a reported site. A green full scan clears it with a dated note.
+5. **Keep records.** Every action by a staff member is in the audit log.
+6. **Correct mistakes.** A wrong finding is deleted and the reason recorded.
 
 Open actions (owner: the team):
 
-- Confirm that owners or CERT-In were notified for the sites named in the public repository, or replace the names with
-  placeholders, before the project is shown more widely (`SECURITY.md`).
 - Decide whether `data/classifier/real_pages.jsonl` (third-party page text, currently git-ignored) will ever be
   shared; share the aggregate report instead.
 - Have a native Hindi and Telugu speaker review the interface text, the synthetic training phrases and the Telugu

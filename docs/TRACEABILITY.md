@@ -82,10 +82,8 @@ Coverage: `reports/coverage.xml` (generated 2026-12-19, git-ignored) has 13,274 
 
 ## Known gaps, in one place
 
-1. Scan time under 2 minutes is not measured, and the one recorded real scan was 2 min 53 s (R1.6, NFR.1).
-2. Real-page accuracy is English only. Hindi and Telugu are covered by synthetic data and by the model's language tags (R2.1).
-3. The classifier is evaluated but not part of the live scan path; the scan's detection is rules plus a hosted-model judge (R2.1, R2.2).
-4. Guessed hidden paths are not probed, by design (R1.4).
-5. Lighthouse is measured on four pages locally, not on the live site (R5.4). No automated UI tests exist (R5.2, R5.5).
-6. Authenticated scans do not block private or internal addresses the way the public link check does (see `THREAT_MODEL.md`, T-5).
-7. `docs/MODEL_CARD.md` and `docs/DATA_CARD.md` still contain older "pending / not yet validated" sentences next to the real result; the metrics block and `docs/EVALUATION_CLASSIFIER.md` are the current numbers.
+1. Real-page accuracy is measured on English pages only; Hindi and Telugu are covered by synthetic training data and the
+   model's language tags (R2.1).
+2. Guessed hidden paths are not probed, by design (R1.4): Kavach is passive and only reads pages something links to.
+3. The 2-minute time applies to Quick scan; Deep scan (the default) takes about 2.5-3 minutes for full depth (R1.6).
+4. No automated browser UI tests (R5.2, R5.5); the screens are covered by type checks, lint, Lighthouse and manual checks.

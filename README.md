@@ -39,6 +39,26 @@ from the dashboard, run it locally as above, or add a `ports:` entry for the `ap
 
 `setup` only creates `.env` if it is missing. Fill in the keys you use (see below). Never commit `.env`.
 
+## Scan modes
+
+| Mode | How | What it does | Measured (live API) |
+|---|---|---|---|
+| **Deep** (default) | Scan page "Deep scan", or `POST /api/scans {"target": ..., "mode": "deep"}` | Every check with full time limits: all inner pages and sitemap entries, vulnerability lookups, the AI-written report | p50 144 s |
+| **Quick** | Scan page "Quick scan", or `"mode": "quick"` | The same agents with budgets that keep the whole scan under 2 minutes; every shortcut is stated in the findings | 5 of 5 under 2 min (p50 94 s, max 107 s) |
+
+Details and commands: [`docs/evidence/SCAN_TIME.md`](docs/evidence/SCAN_TIME.md).
+
+## For reviewers
+
+| Document | What it shows |
+|---|---|
+| [`docs/TRACEABILITY.md`](docs/TRACEABILITY.md) | Every Phase-2 requirement (R1-R5, NFR) mapped to code, tests and evidence |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System diagram, scan flow, every agent |
+| [`docs/MODEL_CARD.md`](docs/MODEL_CARD.md), [`docs/DATA_CARD.md`](docs/DATA_CARD.md), [`docs/EVALUATION_CLASSIFIER.md`](docs/EVALUATION_CLASSIFIER.md) | Classifier: precision 0.922 / recall 0.940 on 100 held-out real pages, with confidence intervals and every error reviewed |
+| [`docs/evidence/LIGHTHOUSE.md`](docs/evidence/LIGHTHOUSE.md) | Accessibility on all 15 screens at 360 px |
+| [`SECURITY.md`](SECURITY.md), [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md), [`docs/ETHICS.md`](docs/ETHICS.md) | Roles, rate limits, audit log, SSRF guard, passive-only rules |
+| [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md) | The 3-minute demo, click by click |
+
 ## Environment variables
 
 All settings come from the environment or `.env` (read by `agents/core/settings.py`). Every name, with a safe
