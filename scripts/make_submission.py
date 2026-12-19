@@ -21,6 +21,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -120,15 +121,45 @@ def collect(root: Path) -> tuple[list[tuple[Path, str]], list[str]]:
     return files, warnings
 
 
+# Local-only parts of .git that carry the remote URL or machine history, not the project history: left out.
+GIT_LEAVE_OUT = ("logs", "FETCH_HEAD", "ORIG_HEAD", "COMMIT_EDITMSG", "gk", "hooks")
+
+
+def sanitized_git_config(root: Path) -> Path:
+    """A copy of .git/config without [remote ...] sections (their URL names the account) and without
+    per-branch remote tracking. The full commit history is unaffected."""
+    lines = (root / ".git" / "config").read_text(encoding="utf-8", errors="replace").splitlines()
+    out: list[str] = []
+    skip = False
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("["):
+            skip = stripped.startswith("[remote ")
+        if skip or stripped.startswith(("remote =", "merge =", "vscode-merge-base")):
+            continue
+        out.append(line)
+    tmp = Path(tempfile.mkdtemp(prefix="kavach-sub-")) / "config"
+    tmp.write_text("\n".join(out) + "\n", encoding="utf-8")
+    return tmp
+
+
 def git_files(root: Path) -> list[tuple[Path, str]]:
     git = root / ".git"
     out: list[tuple[Path, str]] = []
     if not git.is_dir():
         return out
-    for dirpath, _dirs, names in os.walk(git):
+    for dirpath, dirs, names in os.walk(git):
+        rel_dir = Path(dirpath).relative_to(git).as_posix()
+        if rel_dir == ".":
+            dirs[:] = [d for d in dirs if d not in GIT_LEAVE_OUT]
         for n in names:
+            if rel_dir == "." and n in GIT_LEAVE_OUT:
+                continue
             p = Path(dirpath) / n
-            out.append((p, p.relative_to(root).as_posix()))
+            arc = p.relative_to(root).as_posix()
+            if arc == ".git/config":
+                p = sanitized_git_config(root)
+            out.append((p, arc))
     return sorted(out, key=lambda t: t[1])
 
 

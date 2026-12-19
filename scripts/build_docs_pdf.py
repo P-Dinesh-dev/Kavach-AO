@@ -65,7 +65,7 @@ def to_html(md_text: str) -> str:
     # Relative image paths in the report are relative to docs/.
     body = re.sub(r'src="(?!https?:|file:)([^"]+)"', lambda m: f'src="{(REPO / "docs" / m.group(1)).resolve().as_uri()}"', body)
     cover = (
-        '<section class="cover"><div class="tag">HACKWITHADITYA 2026 &middot; PHASE 2 &middot; ' + TEAM + "</div>"
+        '<section class="cover"><div class="tag">PHASE 2 FINAL SUBMISSION &middot; ' + TEAM + "</div>"
         "<h1>Kavach</h1><div class='sub'>Agents that find hacked Indian government and education websites hiding "
         "gambling spam from their own owners, prove it from three points of view, trace how it happened, and draft "
         "the CERT-In report.</div><div class='meta'>Team code " + TEAM + " &middot; Live dashboard kavach-ao.vercel.app"

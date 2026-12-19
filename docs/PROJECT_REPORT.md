@@ -1,6 +1,6 @@
 # Kavach: finding hacked Indian official websites that hide spam from their owners
 
-**Project report for the HackWithAditya 2026 grand finale**
+**Phase 2 project report (grand finale submission)**
 
 | | |
 |---|---|
