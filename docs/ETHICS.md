@@ -63,7 +63,7 @@ What Kavach can get wrong, with where each is recorded.
 
 | Class | What happens | Source |
 |---|---|---|
-| Honest pages that use betting words | News about a lottery or a sports event, "download the app" on an accessibility page, "register" and sign-up text can score as spam. The classifier flagged two NCERT pages and two nbu.ac.in pages this way | `data/classifier/error_review.csv` (4 false positives) |
+| Honest pages that use betting words | News about a lottery or a sports event, "download the app" on an accessibility page, "register" and sign-up text can score as spam. The classifier flagged two NCERT pages and a Cloudflare notice on nbu.ac.in this way | `data/classifier/error_review.csv` (3 false positives) |
 | Boilerplate | A Cloudflare e-mail-protection notice is short and generic and scored 0.42 | `data/classifier/error_review.csv` |
 | Words inside other words | URL words that straddle separators once flagged press-release pages ("celebration**s-at-ta**nk" read as "satta"). Fixed: words now match inside one URL token or as whole tokens; the false rows were deleted and the user told | `HANDOVER.md` (14 Dec), `tools/scoring.py` |
 | Spam diluted by genuine text | A few planted words in a long real page keep the classifier score low (3 false negatives). The rule layer and the view difference still catch these | `data/classifier/error_review.csv` (3 false negatives) |
@@ -72,7 +72,7 @@ What Kavach can get wrong, with where each is recorded.
 | Stale search results | Google may still show pages already removed. Each result is fetched again and marked live or stale | `agents/librarian/agent.py` |
 | Languages | Real-page accuracy is measured on English only. Hindi and Telugu spam is covered by synthetic training text written by the authors, not checked by a native speaker; the rule word lists are Latin script | `docs/MODEL_CARD.md`, `docs/TRACEABILITY.md` (R2.1) |
 | Adversarial spam | The separator trick (letters split by dots) was not designed against and is a known gap in the classifier | `docs/EVALUATION_CLASSIFIER.md` (robustness) |
-| Small test set | 100 pages from 13 sites. Precision 0.922 with a 95 % interval of 0.833 to 0.982. Labels come from the same word list the model partly learns | `docs/EVALUATION_CLASSIFIER.md`, `docs/DATA_CARD.md` |
+| Small test set | 100 pages from 13 sites. Precision 0.940 with a 95 % interval of 0.865 to 1.000. Labels come from the same word list the model partly learns | `docs/EVALUATION_CLASSIFIER.md`, `docs/DATA_CARD.md` |
 | Cause of the hack | Pathfinder reports the most likely way in with a confidence. Only the site's own logs can confirm it | `agents/pathfinder/reasoning.py` |
 | A "green" result | Means the checks that finished found nothing. It is not a clearance: a site can be hacked after the check | `agents/translator/fallback.py` ("Why it matters") |
 

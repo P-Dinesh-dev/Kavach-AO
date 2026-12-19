@@ -115,7 +115,7 @@ Also prepare:
 | Click | Say |
 |---|---|
 | 12. Switch to the live tab. Click **Evidence**. Open one finding: point at the screenshot and the diff. | "Page-level findings carry up to three screenshots and a diff. DNS and search findings are text evidence." |
-| 13. Open the scan's findings data and point at the `classifier` block (`p_spam`, label, language) for each view. Cut to `docs/EVALUATION_CLASSIFIER.md`: the test table and confusion matrix. Then show `data/classifier/error_review.csv`. | "A classifier scores every view in every scan. On 100 real pages from sites it never trained on, 50 hacked and 50 clean: precision 0.922, recall 0.940, against targets of 0.90 and 0.85. The precision interval is 0.83 to 0.98, so I will not oversell it. All real test pages were English; Hindi and Telugu are trained on synthetic text. All seven errors are reviewed in this file." |
+| 13. Open the scan's findings data and point at the `classifier` block (`p_spam`, label, language) for each view. Cut to `docs/EVALUATION_CLASSIFIER.md`: the test table and confusion matrix. Then show `data/classifier/error_review.csv`. | "A classifier scores every view in every scan. On 100 real pages from sites it never trained on, 50 hacked and 50 clean: precision 0.940, recall 0.940, against targets of 0.90 and 0.85. The precision interval is 0.83 to 0.98, so I will not oversell it. All real test pages were English; Hindi and Telugu are trained on synthetic text. All seven errors are reviewed in this file." |
 
 ### 3:15-3:45. Disclosure: CERT-In PDF, root causes, watchlist (R3.1-R3.4) [screenshots 06, 07, 08]
 

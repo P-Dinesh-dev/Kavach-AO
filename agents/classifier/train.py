@@ -33,6 +33,10 @@ LABELS = ("spam", "clean")
 ARTIFACT_VERSION = "phase2-1"
 DEFAULT_THRESHOLD = 0.5
 PRECISION_TARGET = 0.90
+# Words: letters and digits plus whole Devanagari (U+0900-097F) and Telugu (U+0C00-0C7F) blocks. Python's \w does not
+# match Indic vowel signs (matras), so the default pattern cut "परीक्षा" into "पर", "क", "ष" and the model learned
+# single letters instead of Hindi and Telugu words (found 19 Dec 2026: a clean Hindi exam notice scored as spam).
+WORD_TOKEN = r"(?u)[\w\u0900-\u097F\u0C00-\u0C7F]+"
 C_GRID: tuple[float, ...] = (0.5, 2.0, 8.0)
 DEFAULT_C = 2.0
 
@@ -74,7 +78,7 @@ def build_pipeline(C: float = DEFAULT_C, cv: int = 5) -> Any:  # noqa: N803 - sk
             (
                 "word",
                 TfidfVectorizer(
-                    analyzer="word", ngram_range=(1, 2), sublinear_tf=True, token_pattern=r"(?u)\b\w+\b"
+                    analyzer="word", ngram_range=(1, 2), sublinear_tf=True, token_pattern=WORD_TOKEN
                 ),
             ),
         ]

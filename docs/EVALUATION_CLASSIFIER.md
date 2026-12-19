@@ -2,7 +2,7 @@
 
 > **REAL PAGES, grouped by site, held out**
 
-Generated 2026-12-19T05:56:29+00:00 (sklearn 1.9.1, seed 42).
+Generated 2026-12-19T17:58:05+00:00 (sklearn 1.9.1, seed 42).
 
 ## Test set
 
@@ -19,25 +19,25 @@ Generated 2026-12-19T05:56:29+00:00 (sklearn 1.9.1, seed 42).
 
 ## Threshold
 
-Threshold **0.1882**, chosen on out-of-fold validation predictions to keep precision >= 0.9 with the highest recall. Target met on validation: True.
+Threshold **0.1961**, chosen on out-of-fold validation predictions to keep precision >= 0.9 with the highest recall. Target met on validation: True.
 
 ## Test metrics
 
 | Metric | Value | 95% bootstrap CI |
 |---|---|---|
-| Precision (spam) | 0.922 | [0.833, 0.982] |
+| Precision (spam) | 0.940 | [0.865, 1.000] |
 | Recall (spam) | 0.940 | [0.863, 1.000] |
-| F1 | 0.931 | |
-| Accuracy | 0.930 | |
-| ROC-AUC | 0.979 | |
-| PR-AUC | 0.984 | |
+| F1 | 0.940 | |
+| Accuracy | 0.940 | |
+| ROC-AUC | 0.980 | |
+| PR-AUC | 0.985 | |
 
 Confusion matrix (rows = truth, columns = predicted):
 
 | | predicted spam | predicted clean |
 |---|---|---|
 | **truth spam** | 47 (TP) | 3 (FN) |
-| **truth clean** | 4 (FP) | 46 (TN) |
+| **truth clean** | 3 (FP) | 47 (TN) |
 
 ## Targets
 
@@ -51,7 +51,7 @@ Confusion matrix (rows = truth, columns = predicted):
 
 | Language | n | spam | clean | precision | recall | F1 |
 |---|---|---|---|---|---|---|
-| en | 100 | 50 | 50 | 0.922 | 0.940 | 0.931 |
+| en | 100 | 50 | 50 | 0.940 | 0.940 | 0.940 |
 | hi | 0 | | | | | |
 | te | 0 | | | | | |
 | mixed | 0 | | | | | |
@@ -73,4 +73,4 @@ a real gap.
 
 ## Error review
 
-False positives: 4. False negatives: 3. Each one is listed in the review CSV with a `reason` column for the reviewer to fill in.
+False positives: 3. False negatives: 3. Each one is listed in the review CSV with a `reason` column for the reviewer to fill in.

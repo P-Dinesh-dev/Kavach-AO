@@ -712,7 +712,7 @@
   "classifierCard": {
     "label": "Measured model",
     "title": "Spam classifier, per visitor view",
-    "note": "Probability that each view is betting or spam text, from the trained English, Hindi and Telugu classifier (precision 92%, recall 94% on 100 real pages). A second opinion beside the rules and the AI judge.",
+    "note": "Probability that each view is betting or spam text, from the trained English, Hindi and Telugu classifier (precision 94%, recall 94% on 100 real pages). A second opinion beside the rules and the AI judge.",
     "desktop": "Desktop visitor",
     "googlebot": "Googlebot",
     "mobile": "Phone from Google",

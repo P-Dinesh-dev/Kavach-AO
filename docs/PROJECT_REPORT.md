@@ -33,7 +33,7 @@ public pages, and a person sends every report.
 | Compromised official hosts found in 10 days (9 to 19 Dec 2026) | **62 distinct hosts**: 11 `.gov.in` / `.nic.in`, 49 `.ac.in` / `.edu.in` / `.res.in` | Live database: 174 runs (84 full scans, 22 hunts), 962 findings |
 | By technique | 25 cloaking, 26 redirect hijack, 21 injected spam, 31 indexed spam pages | Live database |
 | Root-cause traces / watchlist | 78 / 40 domains | Live database |
-| Classifier precision, recall (100 held-out real pages) | **0.922** (95% CI 0.833-0.982), **0.940** (CI 0.863-1.000); ROC-AUC 0.979 | [`EVALUATION_CLASSIFIER.md`](EVALUATION_CLASSIFIER.md) |
+| Classifier precision, recall (100 held-out real pages) | **0.940** (95% CI 0.865-1.000), **0.940** (CI 0.863-1.000); ROC-AUC 0.980 | [`EVALUATION_CLASSIFIER.md`](EVALUATION_CLASSIFIER.md) |
 | Tests | **1,009 passed**, coverage **87.6%** (gate 60%) | `scripts/test.sh` |
 | Quick scan time | **5 of 5 under 2 minutes** (p50 94 s, max 107 s) | [`evidence/SCAN_TIME.md`](evidence/SCAN_TIME.md) |
 | Deep scan time (default) | p50 144 s, max 175 s | [`evidence/SCAN_TIME.md`](evidence/SCAN_TIME.md) |
@@ -332,20 +332,20 @@ Googlebot and phone views and stores `p_spam`, label, language and top n-grams i
 ### R2.2 On 50 compromised + 50 clean pages: precision >= 90%, recall >= 85%
 
 **How.** 361 real pages (192 spam, 169 clean) from 42 sites. The test set is 100 pages (50 and 50) from 13 sites, split
-**by site**: no site is in both training and test. The decision threshold (0.1882) was chosen on out-of-fold validation.
+**by site**: no site is in both training and test. The decision threshold (0.1961) was chosen on out-of-fold validation.
 **Evidence.** `data/classifier/eval_report.json`, [`EVALUATION_CLASSIFIER.md`](EVALUATION_CLASSIFIER.md), [`MODEL_CARD.md`](MODEL_CARD.md); `tests/classifier/test_classifier_phase2.py` (31 tests, leakage and grouping checks).
 **Measured.**
 
 | Metric | Value | 95% bootstrap CI |
 |---|---|---|
-| Precision | **0.922** | 0.833-0.982 |
+| Precision | **0.940** | 0.865-1.000 |
 | Recall | **0.940** | 0.863-1.000 |
-| F1 | 0.931 | |
-| ROC-AUC / PR-AUC | 0.979 / 0.984 | |
-| Confusion | TP 47, FP 4, FN 3, TN 46 | |
+| F1 | 0.940 | |
+| ROC-AUC / PR-AUC | 0.980 / 0.985 | |
+| Confusion | TP 47, FP 3, FN 3, TN 47 | |
 | Recall under leetspeak, zero-width, homoglyph | 0.940 (unchanged) | |
 
-Both targets are met on this sample. The precision interval's lower bound (0.833) is under 0.90, so we call it met, not
+Both targets are met on this sample. The precision interval's lower bound (0.865) is under 0.90, so we call it met, not
 proven. The figure is for the classifier on page text, not for the whole pipeline.
 
 ### R2.3 Every finding has a screenshot and a diff
@@ -360,11 +360,11 @@ desktop is free, Chameleon falls back to HTTP and says there is no screenshot.
 
 ### R2.4 False positives reviewed and listed
 
-**How.** All 7 errors on the test set (4 false positives, 3 false negatives) are listed with URL, site, score, top terms and a
+**How.** All 6 errors on the test set (3 false positives, 3 false negatives) are listed with URL, site, score, top terms and a
 written reason. False positives were vocabulary overlap ("download the app", "register") and a short e-mail-protection notice.
 False negatives were a few planted words inside a long genuine page (dilution); the rule layer and the view diff still catch those.
 **Evidence.** `data/classifier/error_review.csv`, [`EVALUATION_CLASSIFIER.md`](EVALUATION_CLASSIFIER.md).
-**Measured.** 7 of 7 errors reviewed.
+**Measured.** 6 of 6 errors reviewed.
 
 ---
 
@@ -615,7 +615,7 @@ closes it. The same list drives the "Known gaps" in [`TRACEABILITY.md`](TRACEABI
 | 4 | **LLM dependence.** Agents use hosted models (Groq, Gemini, OpenRouter via LiteLLM) on free tiers | A provider outage or quota stop slows or weakens judging and report writing | Every AI step has a rule-based fallback; a model failure gives "unknown", never "clean"; three providers in fallback order; personal data is masked before text reaches a model (ADR 0003, `agents/core/llm.py`, `agents/core/pii.py`) | Fine-tune a small model for the judging steps; optional paid backup key is already supported |
 | 5 | **The root cause is "likely", not certain.** Pathfinder uses public evidence only: software versions against NVD, end-of-life data, Wayback, certificate logs, DNS and ASN | Without the server's logs the way in cannot be proven. A wrong guess could send an owner to fix the wrong thing first | Every cause carries a confidence level and the report says only the site's own logs can confirm it; the owner checklist covers all common entry points, not only the top guess (`agents/pathfinder/reasoning.py`) | Ask the owner for access-log excerpts through an optional upload on the report page |
 | 6 | **Free-tier quotas.** SerpAPI free plan is 250 searches a month (a hunt uses 8 to 12, a Deep scan 1 to 3); LLM free tiers rate-limit; Supabase and Vercel are free tiers | Heavy use can exhaust search quota; hunts stop for the month | Quota guard stops at 230 live searches; 7-day cache; the free Sweeper uses sitemaps and no search quota; no search key gives "retry later", never "clean" (`tools/search.py`) | Paid search plan or Brave key at national scale (see Feasibility) |
-| 7 | **Classifier test set is small.** 100 pages from 13 sites. Precision CI lower bound 0.833 is under 0.90 | The 0.90 target is met on this sample, not proven. Labels come from the same term list the model partly learns | Split by site (0 overlap), threshold chosen on out-of-fold validation, bootstrap CIs published, every one of 7 errors reviewed (`docs/EVALUATION_CLASSIFIER.md`, `data/classifier/error_review.csv`) | Grow the real set; add independent human labels |
+| 7 | **Classifier test set is small.** 100 pages from 13 sites. Precision CI lower bound 0.865 is under 0.90 | The 0.90 target is met on this sample, not proven. Labels come from the same term list the model partly learns | Split by site (0 overlap), threshold chosen on out-of-fold validation, bootstrap CIs published, every one of 6 errors reviewed (`docs/EVALUATION_CLASSIFIER.md`, `data/classifier/error_review.csv`) | Grow the real set; add independent human labels |
 | 8 | **Separator trick is a known gap.** Spam with letters split by dots was not designed against | A determined attacker could lower the classifier score | The rule layer and the three-view diff do not depend on the classifier; the classifier is advisory and does not change the verdict (`docs/EVALUATION_CLASSIFIER.md`, robustness) | Add separator folding to feature extraction |
 | 9 | **A real cleaned-and-cleared site has not been observed.** The re-check path is tested, not seen on a real fixed site | We cannot yet quote a time-to-fix | `tests/api/test_graph.py::test_recheck_clears_a_site_that_is_now_green` and three more tests; inconclusive scans never clear a flag | Track real sites after disclosure and publish time-to-fix |
 | 10 | **No automated browser UI tests.** The dashboard has type checks, lint, Lighthouse and manual checks | A UI regression in alerts or onboarding would not fail CI | `tsc --noEmit` fails on a missing translation key; Lighthouse run on all 15 screens | Add Playwright UI tests for alerts and onboarding |
@@ -643,7 +643,7 @@ state IT department. Every number comes from the team's own deployment and measu
 |---|---|---|
 | Does it work on real sites? | Yes. 62 distinct compromised official hosts found in 10 days (9-19 Dec 2026): 11 `.gov.in` / `.nic.in`, 49 `.ac.in` / `.edu.in` / `.res.in`. 174 runs (84 full scans, 22 hunts), 962 findings | Live database |
 | Can it be checked by someone else? | One command runs 1,009 offline tests at 87.6% coverage; an end-to-end test covers the main flow; CI runs ruff, mypy, pytest, web lint and build, and a Docker build | `scripts/test.sh`, `tests/e2e/test_main_flow_e2e.py`, `.github/workflows/ci.yml` |
-| Is the detection accurate? | Precision 0.922, recall 0.940 on 100 held-out real pages (English), with confidence intervals and every error reviewed | `docs/EVALUATION_CLASSIFIER.md` |
+| Is the detection accurate? | Precision 0.940, recall 0.940 on 100 held-out real pages (English), with confidence intervals and every error reviewed | `docs/EVALUATION_CLASSIFIER.md` |
 | Is it fast enough? | Quick scan: 5 of 5 under 2 minutes (p50 94 s). Deep scan: p50 144 s | `docs/evidence/SCAN_TIME.md` |
 | Does it depend on hard-to-get parts? | No local models and no GPU. Hosted models (Groq, Gemini, OpenRouter) with rule-based fallbacks; Postgres on Supabase; plain Docker | `agents/core/llm.py`, `docker-compose.cloud.yml` |
 | What breaks if a provider fails? | The agent falls back to rules, or reports "unknown" or "retry later". It never reports "clean" because something failed | `agents/core/base.py`, ADR 0003 |
@@ -789,9 +789,9 @@ Status wording and caveats: [`TRACEABILITY.md`](TRACEABILITY.md).
 | R1.6 | Quick scan 5/5 under 2 minutes | Met (Quick mode) | 02, 21 | EVIDENCE.md, R1 |
 | R1.7 | Cloaking lab site | Met (local) | 04 | EVIDENCE.md, R1 |
 | R2.1 | EN / HI / TE detection | Partly met (English measured on real pages) | 10 | EVIDENCE.md, R2 |
-| R2.2 | Precision 0.922, recall 0.940 on 100 real pages | Met (English) | 10 | EVIDENCE.md, R2 |
+| R2.2 | Precision 0.940, recall 0.940 on 100 real pages | Met (English) | 10 | EVIDENCE.md, R2 |
 | R2.3 | Screenshot and diff per page-level finding | Partly met (text for other kinds) | 09, 04 | EVIDENCE.md, R2 |
-| R2.4 | 7 errors reviewed | Met | 10 | EVIDENCE.md, R2 |
+| R2.4 | 6 errors reviewed | Met | 10 | EVIDENCE.md, R2 |
 | R3.1 | CERT-In format PDF, draft e-mail | Met (draft) | 06 | EVIDENCE.md, R3 |
 | R3.2 | Step-by-step remediation | Met | 05, 07 | EVIDENCE.md, R3 |
 | R3.3 | Re-scans track fixes | Met in code and tests | 08 | EVIDENCE.md, R3 |

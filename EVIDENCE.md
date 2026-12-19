@@ -18,7 +18,7 @@ site was probably hacked, and drafts a CERT-In incident report. It is passive: i
 | Compromised official hosts found in the real world (9 to 19 Dec 2026) | **62 distinct hosts** (11 `.gov.in` / `.nic.in`, 49 `.ac.in` / `.edu.in` / `.res.in`) | Live database; 174 runs (84 full scans, 22 hunts), 962 findings |
 | Techniques seen | 25 cloaking, 26 redirect hijack, 21 injected spam, 31 indexed spam pages | Live database |
 | Root-cause traces / domains on watchlist | 78 / 40 | Live database |
-| Classifier precision / recall (100 held-out real pages, split by site) | **0.922** (95% CI 0.833-0.982) / **0.940** (CI 0.863-1.000), ROC-AUC 0.979 | `docs/EVALUATION_CLASSIFIER.md`, `data/classifier/eval_report.json` |
+| Classifier precision / recall (100 held-out real pages, split by site) | **0.940** (95% CI 0.865-1.000) / **0.940** (CI 0.863-1.000), ROC-AUC 0.980 | `docs/EVALUATION_CLASSIFIER.md`, `data/classifier/eval_report.json` |
 | Tests | **1,009 passed** (4 deselected: network and docker markers) | `scripts/test.sh` |
 | Coverage (line + branch) | **87.6%**, gate `fail_under = 60` | `reports/coverage.xml`, `pyproject.toml` |
 | Quick scan time, live API | **5 of 5 under 2 minutes** (54, 73, 94, 100, 107 s; p50 94 s) | `docs/evidence/SCAN_TIME.md` |
@@ -63,9 +63,9 @@ test or a file and is not shown on screen.
 | Requirement | Where in code | Test(s) | Screenshot | Video time | Measured result |
 |---|---|---|---|---|---|
 | R2.1 Detect betting/spam in English, Hindi, Telugu | `agents/classifier/` (`features.py`, `train.py`, `predict.py`, `augment.py`), `tools/scoring.py`, `agents/chameleon/agent.py` (`_classify`) | `tests/classifier/test_classifier_phase2.py::test_script_detection_english_hindi_telugu_and_mixed`, `::test_augment_is_deterministic_labelled_and_covers_three_languages`, `tests/chameleon/test_chameleon.py::test_every_view_is_scored_by_the_trained_classifier` | `10-classifier-scores.png` | 2:50-3:15 | Runs in every scan (desktop, Googlebot, phone views). Real test pages are English only; Hindi and Telugu are in synthetic training data. Stated openly |
-| R2.2 On 50 compromised + 50 clean pages: precision >= 90%, recall >= 85% | `agents/classifier/evaluate.py` | `tests/classifier/test_classifier_phase2.py` (31 tests, leakage and site-grouping checks); command `bash scripts/py -m agents.classifier.evaluate` | `10-classifier-scores.png` | 2:50-3:15 | Precision **0.922** (CI 0.833-0.982), recall **0.940** (CI 0.863-1.000), F1 0.931, ROC-AUC 0.979, PR-AUC 0.984. TP 47, FP 4, FN 3, TN 46. Site overlap train/test: 0. Robustness to leetspeak, zero-width, homoglyph: recall unchanged 0.94 |
+| R2.2 On 50 compromised + 50 clean pages: precision >= 90%, recall >= 85% | `agents/classifier/evaluate.py` | `tests/classifier/test_classifier_phase2.py` (31 tests, leakage and site-grouping checks); command `bash scripts/py -m agents.classifier.evaluate` | `10-classifier-scores.png` | 2:50-3:15 | Precision **0.940** (CI 0.865-1.000), recall **0.940** (CI 0.863-1.000), F1 0.940, ROC-AUC 0.980, PR-AUC 0.985. TP 47, FP 3, FN 3, TN 47. Site overlap train/test: 0. Robustness to leetspeak, zero-width, homoglyph: recall unchanged 0.94 |
 | R2.3 Every finding has a screenshot and a diff | `agents/chameleon/agent.py` (`_evidence`), `agents/victim_sim/agent.py`, `agents/translator/certin.py`, `apps/web/app/evidence/page.tsx` | `tests/chameleon/test_chameleon.py::test_browser_offline_uses_plain_http_and_says_so`, `tests/tools/test_textdiff_phase2.py::test_chameleon_diffs_attach_to_spam_kinds_only` | `09-evidence.png`, `04-three-views-diff.png` | 2:20-3:15 | Page-level findings carry up to 3 screenshots and a diff. DNS, certificate and search findings are text evidence |
-| R2.4 False positives reviewed and listed | `data/classifier/error_review.csv`, `docs/EVALUATION_CLASSIFIER.md` | (file check; `scripts/requirements_check.py`) | `10-classifier-scores.png` | 3:05-3:15 | All 7 errors (4 FP, 3 FN) listed with URL, score, top terms and a written reason |
+| R2.4 False positives reviewed and listed | `data/classifier/error_review.csv`, `docs/EVALUATION_CLASSIFIER.md` | (file check; `scripts/requirements_check.py`) | `10-classifier-scores.png` | 3:05-3:15 | All 6 errors (4 FP, 3 FN) listed with URL, score, top terms and a written reason |
 
 ## R3. Responsible disclosure
 
@@ -117,7 +117,7 @@ R4 test file `tests/api/test_rbac_ratelimit_audit.py` holds 26 tests.
 Stated here so a reviewer does not have to find it:
 
 - All 100 real test pages are English. Hindi and Telugu are covered by synthetic training text only (R2.1).
-- The precision interval's lower bound (0.833) is under 0.90: the target is met on this sample, not proven (R2.2).
+- The precision interval's lower bound (0.865) is under 0.90: the target is met on this sample, not proven (R2.2).
 - Quick scan meets 2 minutes. Deep scan, the default, does not (R1.6, NFR.1).
 - A real, cleaned site that was then cleared by a re-check has not been observed (R3.3). The path is covered by tests.
 - Alerts and onboarding have no automated UI test (R5.2, R5.5).

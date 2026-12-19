@@ -33,11 +33,11 @@ pages (50 / 50) from 13 sites, split **by site** so no site is in both train and
 
 ## Consequences
 
-- Precision 0.922 (95% CI 0.833-0.982), recall 0.940 (CI 0.863-1.000), ROC-AUC 0.979, PR-AUC 0.984. Both targets met on the
+- Precision 0.940 (95% CI 0.865-1.000), recall 0.940 (CI 0.863-1.000), ROC-AUC 0.980, PR-AUC 0.985. Both targets met on the
   sample; the precision interval lower bound is under 0.90 (`docs/EVALUATION_CLASSIFIER.md`).
 - Recall is unchanged (0.94) under leetspeak, zero-width and homoglyph perturbations. A separator trick was not designed
   against and is a known gap.
 - All 100 real test pages are English. Hindi and Telugu are trained on synthetic text only (`docs/MODEL_CARD.md`, `docs/DATA_CARD.md`).
-- 7 errors (4 false positives, 3 false negatives) are each reviewed with a reason in `data/classifier/error_review.csv`.
+- 6 errors (3 false positives, 3 false negatives) are each reviewed with a reason in `data/classifier/error_review.csv`.
 - The page text and model file are git-ignored (third-party text). A fresh clone reads the report and rebuilds the data with
   `scripts/build_classifier_dataset.py` to re-run it.

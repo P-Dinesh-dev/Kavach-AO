@@ -9,7 +9,7 @@ state IT department. Every number comes from the team's own deployment and measu
 |---|---|---|
 | Does it work on real sites? | Yes. 62 distinct compromised official hosts found in 10 days (9-19 Dec 2026): 11 `.gov.in` / `.nic.in`, 49 `.ac.in` / `.edu.in` / `.res.in`. 174 runs (84 full scans, 22 hunts), 962 findings | Live database |
 | Can it be checked by someone else? | One command runs 1,009 offline tests at 87.6% coverage; an end-to-end test covers the main flow; CI runs ruff, mypy, pytest, web lint and build, and a Docker build | `scripts/test.sh`, `tests/e2e/test_main_flow_e2e.py`, `.github/workflows/ci.yml` |
-| Is the detection accurate? | Precision 0.922, recall 0.940 on 100 held-out real pages (English), with confidence intervals and every error reviewed | `docs/EVALUATION_CLASSIFIER.md` |
+| Is the detection accurate? | Precision 0.940, recall 0.940 on 100 held-out real pages (English), with confidence intervals and every error reviewed | `docs/EVALUATION_CLASSIFIER.md` |
 | Is it fast enough? | Quick scan: 5 of 5 under 2 minutes (p50 94 s). Deep scan: p50 144 s | `docs/evidence/SCAN_TIME.md` |
 | Does it depend on hard-to-get parts? | No local models and no GPU. Hosted models (Groq, Gemini, OpenRouter) with rule-based fallbacks; Postgres on Supabase; plain Docker | `agents/core/llm.py`, `docker-compose.cloud.yml` |
 | What breaks if a provider fails? | The agent falls back to rules, or reports "unknown" or "retry later". It never reports "clean" because something failed | `agents/core/base.py`, ADR 0003 |

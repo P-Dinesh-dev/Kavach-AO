@@ -59,7 +59,7 @@ Details and commands: [`docs/evidence/SCAN_TIME.md`](docs/evidence/SCAN_TIME.md)
 | [`docs/adr/`](docs/adr/) | Six architecture decision records: multi-agent graph, passive-only, hosted LLMs with fallback, three-view detection, Deep and Quick modes, classifier cascade |
 | [`docs/TRACEABILITY.md`](docs/TRACEABILITY.md) | Every Phase-2 requirement (R1-R5, NFR) with an honest status word |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System diagram, scan flow, every agent |
-| [`docs/MODEL_CARD.md`](docs/MODEL_CARD.md), [`docs/DATA_CARD.md`](docs/DATA_CARD.md), [`docs/EVALUATION_CLASSIFIER.md`](docs/EVALUATION_CLASSIFIER.md) | Classifier: precision 0.922 / recall 0.940 on 100 held-out real pages, with confidence intervals and every error reviewed |
+| [`docs/MODEL_CARD.md`](docs/MODEL_CARD.md), [`docs/DATA_CARD.md`](docs/DATA_CARD.md), [`docs/EVALUATION_CLASSIFIER.md`](docs/EVALUATION_CLASSIFIER.md) | Classifier: precision 0.940 / recall 0.940 on 100 held-out real pages, with confidence intervals and every error reviewed |
 | [`docs/evidence/LIGHTHOUSE.md`](docs/evidence/LIGHTHOUSE.md) | Accessibility on all 15 screens at 360 px |
 | [`SECURITY.md`](SECURITY.md), [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md), [`docs/ETHICS.md`](docs/ETHICS.md) | Roles, rate limits, audit log, SSRF guard, passive-only rules |
 | [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md) | The 5-minute demo, click by click |
