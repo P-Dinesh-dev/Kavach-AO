@@ -7,6 +7,7 @@ import { useMemo, type CSSProperties } from "react";
 import { Background, ReactFlow, type Edge, type Node } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { graphFor, GRAPH_HEIGHT, GRAPH_WIDTH, type NodeStatus } from "@/lib/graph";
+import { useT } from "@/lib/i18n";
 import type { Event } from "@/lib/types";
 
 // Inline styles, not Tailwind classes: React Flow's own stylesheet is unlayered and would win
@@ -22,6 +23,7 @@ const NODE_STYLE: Record<NodeStatus, CSSProperties> = {
 };
 
 export default function AgentGraph({ events }: { events: Event[] }) {
+  const t = useT();
   const { nodes, edges } = useMemo(() => graphFor(events), [events]);
 
   const rfNodes: Node[] = nodes.map((n) => ({
@@ -45,7 +47,7 @@ export default function AgentGraph({ events }: { events: Event[] }) {
         <div>
           <div>{n.label}</div>
           <div className="font-mono text-[10.5px] font-normal uppercase tracking-[0.08em] text-[#6b6962]">
-            {n.detail ?? "idle"}
+            {n.detail ?? t("charts.idle")}
           </div>
         </div>
       ),

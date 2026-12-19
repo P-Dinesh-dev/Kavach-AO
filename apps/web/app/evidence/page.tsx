@@ -5,9 +5,56 @@ import { useEffect, useMemo, useState } from "react";
 import { LevelBadge } from "@/components/Badges";
 import { Notice, PageHead, Row, Spark, Stat, initials } from "@/components/ui";
 import { errorMessage, evidenceUrl, getScan, getWatchlist, listScans, reportUrl } from "@/lib/api";
-import { buildEvidence, siteKey, type SiteEvidence, type SpamUrl, type UrlStatus } from "@/lib/evidence";
+import { buildEvidence, siteKey, type SiteEvidence, type SpamUrl, type UrlStatus, type ViewInfo, type ViewProfile, type WhatCode } from "@/lib/evidence";
 import { levelName, useT, type MessageKey, type TFunction } from "@/lib/i18n";
 import type { ScanDetail } from "@/lib/types";
+
+// Translation keys for the codes the evidence library returns (the library keeps the English text for UI 1).
+const WHAT_KEYS: Record<WhatCode, MessageKey> = {
+  sitemap: "evidenceExtra.what.sitemap",
+  hunterSearch: "evidenceExtra.what.hunterSearch",
+  flagged: "evidenceExtra.what.flagged",
+  cloaking: "evidenceExtra.what.cloaking",
+  redirect_hijack: "evidenceExtra.what.redirectHijack",
+  injected_spam: "evidenceExtra.what.injectedSpam",
+  gambling: "evidenceExtra.what.gambling",
+  indexedLive: "evidenceExtra.what.indexedLive",
+  indexedGone: "evidenceExtra.what.indexedGone",
+};
+
+const VIEW_PROFILE_KEYS: Record<ViewProfile, MessageKey> = {
+  desktop: "evidenceExtra.view.desktop",
+  googlebot: "evidenceExtra.view.googlebot",
+  mobile_google: "evidenceExtra.view.mobileGoogle",
+};
+
+/** The description of a URL: its reason code, the search or terms it came with, and the reason the finding gave. */
+function whatText(t: TFunction, u: SpamUrl): string {
+  let text: string;
+  if (u.whatCode === "hunterSearch") {
+    text = t("evidenceExtra.what.hunterSearchQuery", { query: u.whatQuery ?? t("evidenceExtra.what.huntWord") });
+  } else if (u.whatCode === "gambling" && u.whatTerms.length > 0) {
+    text = t("evidenceExtra.what.gamblingTerms", { text: t(WHAT_KEYS.gambling), terms: u.whatTerms.join(", ") });
+  } else {
+    text = t(WHAT_KEYS[u.whatCode]);
+  }
+  return u.whatReason !== null ? t("evidenceExtra.what.withReason", { text, reason: u.whatReason }) : text;
+}
+
+/** One visitor view as a chip line, e.g. "Googlebot: spam page". */
+function viewText(t: TFunction, v: ViewInfo): string {
+  const state =
+    v.state === "sentTo"
+      ? t("evidenceExtra.view.sentTo", { host: v.host ?? "" })
+      : v.state === "noAnswer"
+        ? t("evidenceExtra.view.noAnswer")
+        : v.state === "error"
+          ? t("evidenceExtra.view.error", { status: v.status ?? "" })
+          : v.state === "spam"
+            ? t("evidenceExtra.view.spam")
+            : t("evidenceExtra.view.normal");
+  return t("evidenceExtra.viewLine", { label: t(VIEW_PROFILE_KEYS[v.profile]), text: state });
+}
 
 const STATUS_KEYS: Record<UrlStatus, { label: MessageKey; cls: string }> = {
   confirmed: { label: "evidencePage.status.confirmed", cls: "bg-signal text-ink" },
@@ -60,20 +107,20 @@ function UrlRow({ u, hiding }: { u: SpamUrl; hiding: boolean }) {
       </div>
       <div className="break-words pl-1 text-[11.5px] text-mute">
         {u.title ? <span className="italic">&ldquo;{u.title}&rdquo; · </span> : null}
-        {u.what} ·{" "}
+        {whatText(t, u)} ·{" "}
         <Link href={`/scan/${u.scanId}/verdict`} className="kv-link">
           {t("evidencePage.sourceScan")}
         </Link>
-        {hiding && u.status === "indexed_live" && !u.views && <span> · {t("evidencePage.servedToGoogle")}</span>}
+        {hiding && u.status === "indexed_live" && !u.viewInfo && <span> · {t("evidencePage.servedToGoogle")}</span>}
       </div>
-      {u.views && (
+      {u.viewInfo && (
         <div className="flex flex-wrap gap-1 pl-1">
-          {u.views.map((v) => (
+          {u.viewInfo.map((v) => (
             <span
-              key={v}
-              className={`kv-chip max-w-full break-words ${/spam page|sent to/.test(v) ? "bg-signal-soft text-signal" : "bg-ink/5 text-mute"}`}
+              key={`${v.profile}-${v.state}`}
+              className={`kv-chip max-w-full break-words ${v.state === "sentTo" || v.state === "spam" ? "bg-signal-soft text-signal" : "bg-ink/5 text-mute"}`}
             >
-              {v}
+              {viewText(t, v)}
             </span>
           ))}
         </div>

@@ -628,5 +628,78 @@
     "note": "वृत्त का आकार: स्कैन किए गए पेज। रंग: हैक हुआ हिस्सा (हरा कम, लाल ज़्यादा)। संख्याओं के लिए वृत्त पर क्लिक करें।",
     "popup": "स्कैन किए गए: {scanned} | हैक हुए: {compromised} ({rate}%)",
     "boundary": "सीमा: DataMeet के ज़रिए Survey of India की रूपरेखा (CC0)"
+  },
+  "usageExtra": {
+    "period": {
+      "day": "दिन",
+      "month": "महीना"
+    },
+    "unit": {
+      "requests": "अनुरोध",
+      "tokens": "टोकन",
+      "searches": "खोजें",
+      "units": "इकाइयाँ"
+    },
+    "yes": "हाँ",
+    "no": "नहीं",
+    "nullValue": "कोई मान नहीं",
+    "category": {
+      "other": "अन्य"
+    }
+  },
+  "healthExtra": {
+    "stat": {
+      "total_scans": "कुल स्कैन",
+      "watchlist_count": "वॉचलिस्ट गिनती"
+    }
+  },
+  "charts": {
+    "green": "हरा (साफ़)",
+    "amber": "पीला (संदिग्ध)",
+    "red": "लाल (हैक हुआ)",
+    "unknown": "अज्ञात",
+    "empty": "इस अवधि के लिए अभी कोई डेटा नहीं है।",
+    "aria": "स्थिति के अनुसार जाँचे गए पेजों की दैनिक संख्या",
+    "tooltip": "{date} {label}: {count}",
+    "idle": "निष्क्रिय"
+  },
+  "adminExtra": {
+    "demo": {
+      "lede": "API 429 (बहुत अधिक अनुरोध) लौटाने तक /api/stats पर तेज़ GET अनुरोध भेजता है। यह केवल आपके अपने अनुरोध बजट का उपयोग करता है।"
+    }
+  },
+  "evidenceExtra": {
+    "what": {
+      "sitemap": "साइट के अपने साइटमैप में सूचीबद्ध",
+      "hunterSearch": "Google खोज में मिला",
+      "hunterSearchQuery": "Google खोज में मिला ({query})",
+      "huntWord": "हंट",
+      "flagged": "संदिग्ध के रूप में चिह्नित",
+      "cloaking": "Google को स्पैम दिखाया जाता है, जो विज़िटर को नहीं दिखता",
+      "redirectHijack": "Google से आने वाले फ़ोन बेटिंग साइटों पर भेजे जाते हैं",
+      "injectedSpam": "पेज में स्पैम शब्द या छिपे हुए लिंक",
+      "gambling": "पेज में जुए से जुड़ा टेक्स्ट डाला गया है",
+      "gamblingTerms": "{text} ({terms})",
+      "indexedLive": "Google ने इंडेक्स किया है और यह अब भी खुलता है",
+      "indexedGone": "Google ने इंडेक्स किया है (अब नहीं खुलता)",
+      "withReason": "{text}: {reason}"
+    },
+    "view": {
+      "desktop": "सामान्य विज़िटर",
+      "googlebot": "Googlebot",
+      "mobileGoogle": "Google से फ़ोन",
+      "sentTo": "{host} पर भेजा गया",
+      "noAnswer": "कोई जवाब नहीं",
+      "error": "{status} त्रुटि",
+      "spam": "स्पैम पेज",
+      "normal": "सामान्य पेज"
+    },
+    "viewLine": "{label}: {text}"
+  },
+  "campaignsExtra": {
+    "kindOther": "अन्य: {kind}"
+  },
+  "memoryExtra": {
+    "kindOther": "अन्य: {kind}"
   }
 }

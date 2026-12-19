@@ -14,6 +14,8 @@ import {
   liveFacts,
   limitPercent,
   statusBadgeClass,
+  type CategoryGroup,
+  type LiveTag,
   type UsageLimit,
   type UsageProvider,
   type UsageResponse,
@@ -41,6 +43,42 @@ const CATEGORY_KEYS: Record<string, MessageKey> = {
   cloud: "usage.cat.cloud",
 };
 
+// Units and periods come from the API (config/free_tiers.json and the usage service). The common ones are translated here;
+// anything else is shown as the API sent it.
+const PERIOD_KEYS: Partial<Record<string, MessageKey>> = {
+  day: "usageExtra.period.day",
+  month: "usageExtra.period.month",
+};
+
+const UNIT_KEYS: Partial<Record<string, MessageKey>> = {
+  requests: "usageExtra.unit.requests",
+  tokens: "usageExtra.unit.tokens",
+  searches: "usageExtra.unit.searches",
+  units: "usageExtra.unit.units",
+};
+
+const LIVE_TAG_KEYS: Record<LiveTag, MessageKey> = {
+  yes: "usageExtra.yes",
+  no: "usageExtra.no",
+  null: "usageExtra.nullValue",
+};
+
+function periodWord(t: TFunction, period: string): string {
+  const key = PERIOD_KEYS[period];
+  return key ? t(key) : period;
+}
+
+function unitWord(t: TFunction, unit: string): string {
+  const key = UNIT_KEYS[unit];
+  return key ? t(key) : unit;
+}
+
+/** Heading of a provider group: a known category is translated; "other" is translated; anything else is the API's name. */
+function categoryTitle(t: TFunction, group: CategoryGroup): string {
+  const key = CATEGORY_KEYS[group.category] ?? (group.category === "other" ? "usageExtra.category.other" : undefined);
+  return key ? t(key) : group.label;
+}
+
 /** "just now", "in 3h", "2d ago" in the current language; null for a missing or unparseable time. */
 function relTime(t: TFunction, when: string | number | null | undefined, now: number): string | null {
   if (when == null) return null;
@@ -59,11 +97,12 @@ function relTime(t: TFunction, when: string | number | null | undefined, now: nu
 /** The used / limit line of a quota, in the current language's number format. */
 function limitText(t: TFunction, lang: Lang, l: UsageLimit): string {
   const n = (v: number) => v.toLocaleString(LANG_TAGS[lang]);
-  const per = l.period && l.period !== "once" ? t("usage.per", { period: l.period }) : "";
+  const per = l.period && l.period !== "once" ? t("usage.per", { period: periodWord(t, l.period) }) : "";
+  const unit = unitWord(t, l.unit);
   if (l.used == null && l.limit == null) return t("usage.noData");
-  if (l.used != null && l.limit != null) return t("usage.limitBoth", { used: n(l.used), limit: n(l.limit), unit: l.unit, per }).trim();
-  if (l.used != null) return t("usage.limitUsed", { used: n(l.used), unit: l.unit, per }).trim();
-  return t("usage.limitOnly", { limit: n(l.limit ?? 0), unit: l.unit, per }).trim();
+  if (l.used != null && l.limit != null) return t("usage.limitBoth", { used: n(l.used), limit: n(l.limit), unit, per }).trim();
+  if (l.used != null) return t("usage.limitUsed", { used: n(l.used), unit, per }).trim();
+  return t("usage.limitOnly", { limit: n(l.limit ?? 0), unit, per }).trim();
 }
 
 export default function UsagePage() {
@@ -225,7 +264,7 @@ export default function UsagePage() {
       {groups.map((g) => (
         <Section
           key={g.category}
-          title={CATEGORY_KEYS[g.category] ? t(CATEGORY_KEYS[g.category]) : g.label}
+          title={categoryTitle(t, g)}
           label={g.providers.length === 1 ? t("usage.providersOne") : t("usage.providersMany", { count: g.providers.length })}
         >
           <div className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-3">
@@ -351,7 +390,9 @@ function ProviderCard({ p, now }: { p: UsageProvider; now: number }) {
                 {facts.map((f) => (
                   <div key={f.key} className="contents">
                     <dt className="kv-label">{f.key}</dt>
-                    <dd className={f.isError ? "w-fit rounded bg-gold/30 px-1.5 py-0.5 text-ink" : "break-all text-ink"}>{f.value}</dd>
+                    <dd className={f.isError ? "w-fit rounded bg-gold/30 px-1.5 py-0.5 text-ink" : "break-all text-ink"}>
+                      {f.tag ? t(LIVE_TAG_KEYS[f.tag]) : f.value}
+                    </dd>
                   </div>
                 ))}
               </dl>

@@ -87,7 +87,7 @@ export default function TwinsPage() {
         </button>
         {formError && <p className="text-[13px] text-signal md:col-span-2">{formError}</p>}
         {scanId && (
-          <p className="text-[13px] text-ok md:col-span-2">
+          <p className="text-[13px] text-ok-ink md:col-span-2">
             {t("twins.started")}{" "}
             <Link href={`/scan/${encodeURIComponent(scanId)}`} className="kv-link">
               {t("twins.follow")}

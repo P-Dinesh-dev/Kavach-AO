@@ -63,13 +63,13 @@ function WatchRowView({ row, onChange }: { row: WatchRow; onChange: (r: WatchRow
 
         <div className="flex flex-wrap items-center gap-2">
           <LevelBadge level={row.level} />
-          {row.verified_owner && <span className="kv-chip text-ok">{t("watchlist.ownerVerified")}</span>}
+          {row.verified_owner && <span className="kv-chip text-ok-ink">{t("watchlist.ownerVerified")}</span>}
         </div>
 
         <div className="space-y-2">
           <p className="text-[14px] leading-relaxed text-ink">{row.headline ?? ""}</p>
           {cleanOnRecheck && (
-            <p className="text-[12.5px] text-ok">
+            <p className="text-[12.5px] text-ok-ink">
               {t("watchlist.cleanOnRecheck")}
               {row.notes ? <span className="block text-mute">{row.notes}</span> : null}
             </p>

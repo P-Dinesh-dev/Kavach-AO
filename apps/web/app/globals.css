@@ -52,6 +52,8 @@
   --color-signal-soft: rgba(255, 79, 26, 0.12);
   --color-gold: #ffb443;
   --color-ok: #2f8f5b;
+  /* Darker green for text on light surfaces: 4.5:1 or better on paper and on ok/15 tints (Lighthouse). */
+  --color-ok-ink: #1d6640;
   --color-cool: #8fd3ff;
 
   /* type */

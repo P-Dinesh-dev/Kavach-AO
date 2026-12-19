@@ -5,16 +5,44 @@ import type { Finding, Level, ScanDetail } from "./types";
 
 export type UrlStatus = "confirmed" | "indexed_live" | "indexed" | "suspect";
 
+/** Why a URL is listed. The page translates the code; `what` below is the English text (kept for UI 1). */
+export type WhatCode =
+  | "sitemap"
+  | "hunterSearch"
+  | "flagged"
+  | "cloaking"
+  | "redirect_hijack"
+  | "injected_spam"
+  | "gambling"
+  | "indexedLive"
+  | "indexedGone";
+
+export type ViewProfile = "desktop" | "googlebot" | "mobile_google";
+/** What one visitor type was served: a page with spam, a normal page, an error, no answer, or a redirect ("sentTo"). */
+export type ViewState = "sentTo" | "noAnswer" | "error" | "spam" | "normal";
+
+export interface ViewInfo {
+  profile: ViewProfile;
+  state: ViewState;
+  host: string | null; // for "sentTo": where phones were sent
+  status: number | null; // for "error": the HTTP status
+}
+
 export interface SpamUrl {
   url: string;
   host: string;
   status: UrlStatus;
-  what: string; // short human description
+  what: string; // short human description (English; UI 2 uses whatCode and the fields after it)
+  whatCode: WhatCode;
+  whatQuery: string | null; // hunterSearch: the search that found the URL
+  whatReason: string | null; // the reason the finding gave, shown after the description
+  whatTerms: string[]; // gambling: up to four terms found in the page
   scanId: string;
   title: string | null;
   // What each visitor type was served, from a live three-view check, e.g.
   // ["Normal visitors: 404", "Googlebot: spam page", "Phones from Google: sent to k777.cool"].
-  views: string[] | null;
+  views: string[] | null; // English lines (UI 1); the page uses viewInfo
+  viewInfo: ViewInfo[] | null;
 }
 
 export interface SiteEvidence {
@@ -43,6 +71,83 @@ const KIND_TEXT: Record<string, string> = {
   redirect_hijack: "Phones from Google are redirected to betting sites",
   injected_spam: "Spam words or hidden links in the page",
 };
+
+const WHAT_ENGLISH: Record<Exclude<WhatCode, "hunterSearch">, string> = {
+  sitemap: "Listed in the site's own sitemap",
+  flagged: "Flagged as suspicious",
+  cloaking: KIND_TEXT.cloaking,
+  redirect_hijack: KIND_TEXT.redirect_hijack,
+  injected_spam: KIND_TEXT.injected_spam,
+  gambling: "Gambling text planted in the page",
+  indexedLive: "Indexed by Google and still live",
+  indexedGone: "Indexed by Google (no longer loads)",
+};
+
+/** The finding kinds a live Chameleon or victim check can confirm, by their reason code. */
+const CHAMELEON_CODE: Partial<Record<string, WhatCode>> = {
+  cloaking: "cloaking",
+  redirect_hijack: "redirect_hijack",
+  injected_spam: "injected_spam",
+};
+
+const VIEW_LABEL: Record<ViewProfile, string> = {
+  desktop: "Normal visitors",
+  googlebot: "Googlebot",
+  mobile_google: "Phones from Google",
+};
+
+/** The English line for one visitor view, e.g. "Googlebot: spam page". */
+export function viewEnglish(v: ViewInfo): string {
+  const text =
+    v.state === "sentTo"
+      ? `sent to ${v.host ?? ""}`
+      : v.state === "noAnswer"
+        ? "no answer"
+        : v.state === "error"
+          ? `${v.status} error`
+          : v.state === "spam"
+            ? "spam page"
+            : "normal page";
+  return `${VIEW_LABEL[v.profile]}: ${text}`;
+}
+
+/** The English description of a URL, built from its code and details. */
+function whatEnglish(code: WhatCode, query: string | null, reason: string | null, terms: string[]): string {
+  let base = code === "hunterSearch" ? `Found in Google search (${query ?? "hunt"})` : WHAT_ENGLISH[code];
+  if (code === "gambling" && terms.length) base += ` (${terms.join(", ")})`;
+  return reason !== null ? `${base}: ${reason}` : base;
+}
+
+interface WhatDetail {
+  query?: string | null;
+  reason?: string | null;
+  terms?: string[];
+}
+
+/** One SpamUrl with its English description and view lines filled in from the structured fields. */
+function spamUrl(
+  base: { url: string; status: UrlStatus; scanId: string; title: string | null; viewInfo: ViewInfo[] | null },
+  code: WhatCode,
+  detail: WhatDetail = {},
+): SpamUrl {
+  const query = detail.query ?? null;
+  const reason = detail.reason ?? null;
+  const terms = detail.terms ?? [];
+  return {
+    url: base.url,
+    host: hostOf(base.url),
+    status: base.status,
+    what: whatEnglish(code, query, reason, terms),
+    whatCode: code,
+    whatQuery: query,
+    whatReason: reason,
+    whatTerms: terms,
+    scanId: base.scanId,
+    title: base.title,
+    views: base.viewInfo ? base.viewInfo.map(viewEnglish) : null,
+    viewInfo: base.viewInfo,
+  };
+}
 
 /** Site key: lower-case host without a leading "www.", so www.x and x group together. */
 export function hostOf(raw: string): string {
@@ -106,32 +211,31 @@ function hostOrNull(raw: string): string | null {
   }
 }
 
-/** One line per visitor type from a Chameleon finding's stored profiles. Null when there are none. */
-export function viewsOf(f: Finding): string[] | null {
+/** One entry per visitor type from a Chameleon finding's stored profiles. Null when there are none. */
+export function viewInfoOf(f: Finding): ViewInfo[] | null {
   const profiles = f.data.profiles;
   if (!profiles || typeof profiles !== "object") return null;
   const target = f.kind === "redirect_hijack" ? /redirected from \S+ to (\S+?)\.?$/.exec(f.summary ?? "")?.[1] : undefined;
-  const label: Record<string, string> = {
-    desktop: "Normal visitors",
-    googlebot: "Googlebot",
-    mobile_google: "Phones from Google",
-  };
-  const out: string[] = [];
-  for (const key of ["desktop", "googlebot", "mobile_google"]) {
-    const v = (profiles as Record<string, unknown>)[key];
+  const out: ViewInfo[] = [];
+  for (const profile of ["desktop", "googlebot", "mobile_google"] as const) {
+    const v = (profiles as Record<string, unknown>)[profile];
     if (!v || typeof v !== "object") continue;
     const view = v as Record<string, unknown>;
     const status = typeof view.status === "number" ? view.status : null;
     const terms = Array.isArray(view.spam_terms) ? view.spam_terms.length : 0;
-    let text: string;
-    if (key === "mobile_google" && target) text = `sent to ${hostOrNull(target) ?? target}`;
-    else if (status === null) text = "no answer";
-    else if (status >= 400) text = `${status} error`;
-    else if (terms > 0) text = "spam page";
-    else text = "normal page";
-    out.push(`${label[key]}: ${text}`);
+    if (profile === "mobile_google" && target) out.push({ profile, state: "sentTo", host: hostOrNull(target) ?? target, status });
+    else if (status === null) out.push({ profile, state: "noAnswer", host: null, status: null });
+    else if (status >= 400) out.push({ profile, state: "error", host: null, status });
+    else if (terms > 0) out.push({ profile, state: "spam", host: null, status });
+    else out.push({ profile, state: "normal", host: null, status });
   }
   return out.length ? out : null;
+}
+
+/** The English view lines for a finding (UI 1). Null when there are none. */
+export function viewsOf(f: Finding): string[] | null {
+  const infos = viewInfoOf(f);
+  return infos ? infos.map(viewEnglish) : null;
 }
 
 function urlsOf(f: Finding, scanId: string): SpamUrl[] {
@@ -139,30 +243,20 @@ function urlsOf(f: Finding, scanId: string): SpamUrl[] {
   const url = str(f.url);
   if (f.kind === "suspect_url" && url) {
     const reasons = Array.isArray(f.data.reasons) ? (f.data.reasons as unknown[]).filter((r) => typeof r === "string") : [];
-    const why = reasons.length ? ": " + reasons[0] : "";
-    const where =
-      f.agent === "sweeper"
-        ? "Listed in the site's own sitemap"
-        : f.agent === "hunter"
-          ? `Found in Google search (${str(f.data.query) ?? "hunt"})`
-          : "Flagged as suspicious";
-    out.push({ url, host: hostOf(url), status: "suspect", what: `${where}${why}`, scanId, title: null, views: null });
+    const reason = reasons.length ? reasons[0] : null;
+    const base = { url, status: "suspect" as const, scanId, title: null, viewInfo: null };
+    if (f.agent === "sweeper") out.push(spamUrl(base, "sitemap", { reason }));
+    else if (f.agent === "hunter") out.push(spamUrl(base, "hunterSearch", { query: str(f.data.query), reason }));
+    else out.push(spamUrl(base, "flagged", { reason }));
   }
-  if ((f.agent === "chameleon" || f.agent === "victim_sim") && url && KIND_TEXT[f.kind]) {
-    out.push({ url, host: hostOf(url), status: "confirmed", what: KIND_TEXT[f.kind], scanId, title: null, views: viewsOf(f) });
+  const code = CHAMELEON_CODE[f.kind];
+  if ((f.agent === "chameleon" || f.agent === "victim_sim") && url && code) {
+    out.push(spamUrl({ url, status: "confirmed", scanId, title: null, viewInfo: viewInfoOf(f) }, code));
   }
   if (f.agent === "locksmith" && f.kind === "injected_spam" && url) {
     // Locksmith read the live page and found the gambling text in it.
     const terms = Array.isArray(f.data.terms) ? (f.data.terms as unknown[]).filter((x) => typeof x === "string") : [];
-    out.push({
-      url,
-      host: hostOf(url),
-      status: "confirmed",
-      what: `Gambling text planted in the page${terms.length ? ` (${terms.slice(0, 4).join(", ")})` : ""}`,
-      scanId,
-      title: null,
-      views: null,
-    });
+    out.push(spamUrl({ url, status: "confirmed", scanId, title: null, viewInfo: null }, "gambling", { terms: terms.slice(0, 4) }));
   }
   if (f.agent === "librarian" && Array.isArray(f.data.pages)) {
     for (const p of f.data.pages as unknown[]) {
@@ -171,31 +265,28 @@ function urlsOf(f: Finding, scanId: string): SpamUrl[] {
       const pu = str(page.url);
       if (!pu) continue;
       const live = page.live === true;
-      out.push({
-        url: pu,
-        host: hostOf(pu),
-        status: live ? "indexed_live" : "indexed",
-        what: `${live ? "Indexed by Google and still live" : "Indexed by Google (no longer loads)"}${str(page.reason) ? ": " + str(page.reason) : ""}`,
-        scanId,
-        title: str(page.title),
-        views: null,
-      });
+      out.push(
+        spamUrl(
+          { url: pu, status: live ? "indexed_live" : "indexed", scanId, title: str(page.title), viewInfo: null },
+          live ? "indexedLive" : "indexedGone",
+          { reason: str(page.reason) },
+        ),
+      );
     }
   }
   return out;
 }
 
-/** Per visitor type, prefer the more specific line ("sent to x" over "normal page"). */
-function mergeViews(a: string[] | null, b: string[] | null): string[] | null {
+/** Per visitor type, prefer the more specific view ("sent to x" over "normal page"). */
+function mergeViews(a: ViewInfo[] | null, b: ViewInfo[] | null): ViewInfo[] | null {
   if (!a) return b;
   if (!b) return a;
-  const byKey = new Map<string, string>();
-  for (const line of [...b, ...a]) {
-    const key = line.split(":")[0];
-    const prev = byKey.get(key);
-    if (!prev || line.includes("sent to") || (prev.endsWith("normal page") && !line.endsWith("normal page"))) byKey.set(key, line);
+  const byProfile = new Map<ViewProfile, ViewInfo>();
+  for (const v of [...b, ...a]) {
+    const prev = byProfile.get(v.profile);
+    if (!prev || v.state === "sentTo" || (prev.state === "normal" && v.state !== "normal")) byProfile.set(v.profile, v);
   }
-  return [...byKey.values()];
+  return [...byProfile.values()];
 }
 
 /** One entry per host, worst first. Lab hosts are kept but flagged so the page can set them apart. */
@@ -276,12 +367,14 @@ export function buildEvidence(scans: ScanDetail[], watchlist: Set<string>): Site
     for (const u of s.urls) {
       const prev = best.get(u.url);
       if (!prev || RANK[u.status] > RANK[prev.status] || (!prev.title && u.title)) {
-        best.set(u.url, { ...u, views: mergeViews(u.views, prev?.views ?? null) });
+        best.set(u.url, { ...u, viewInfo: mergeViews(u.viewInfo, prev?.viewInfo ?? null) });
       } else {
-        prev.views = mergeViews(prev.views, u.views);
+        prev.viewInfo = mergeViews(prev.viewInfo, u.viewInfo);
       }
     }
-    s.urls = [...best.values()].sort((a, b) => RANK[b.status] - RANK[a.status] || a.url.localeCompare(b.url));
+    s.urls = [...best.values()]
+      .map((u) => ({ ...u, views: u.viewInfo ? u.viewInfo.map(viewEnglish) : null }))
+      .sort((a, b) => RANK[b.status] - RANK[a.status] || a.url.localeCompare(b.url));
     s.screenshots = [...new Set(s.screenshots)];
     const perHost = new Map<string, number>();
     for (const u of s.urls) perHost.set(u.host, (perHost.get(u.host) ?? 0) + 1);

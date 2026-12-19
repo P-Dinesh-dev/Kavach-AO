@@ -1,0 +1,5 @@
+Contact: https://github.com/P-Dinesh-dev/Kavach-AO/security/advisories/new
+Expires: 2027-12-19T00:00:00.000Z
+Preferred-Languages: en, te, hi
+Policy: https://github.com/P-Dinesh-dev/Kavach-AO/blob/main/SECURITY.md
+Canonical: https://kavach-ao.vercel.app/.well-known/security.txt

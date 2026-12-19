@@ -2,7 +2,8 @@
 
 import { LANGS, LANG_NAMES, useLang, useT, type Lang } from "@/lib/i18n";
 
-// The short label shown on each button. The accessible name is the language's own name.
+// The short label shown on each button. The accessible name starts with that label (WCAG 2.5.3 "label in name"),
+// then the language's own name: "EN English", "తె తెలుగు", "हि हिन्दी".
 const SHORT: Record<Lang, string> = { en: "EN", te: "తె", hi: "हि" };
 
 /** Three buttons (EN / తె / हि) for the UI language. aria-pressed marks the current one. */
@@ -19,7 +20,7 @@ export default function LanguageSwitch({ className = "" }: { className?: string 
             type="button"
             lang={lang}
             aria-pressed={on}
-            aria-label={LANG_NAMES[lang]}
+            aria-label={`${SHORT[lang]} ${LANG_NAMES[lang]}`}
             onClick={() => setLang(lang)}
             className={`grid h-7 min-w-[34px] place-items-center rounded-full px-2 font-display text-[12px] font-semibold transition-colors [font-variation-settings:'wght'_750,'wdth'_100] ${
               on ? "bg-ink text-paper" : "text-ink hover:bg-ink/10"

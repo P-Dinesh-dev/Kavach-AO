@@ -97,7 +97,6 @@
     },
     "demo": {
       "title": "Rate-limit demo",
-      "lede": "Sends quick GET requests to /api/stats until the API answers 429 Too Many Requests. It only uses your own request budget.",
       "run": "Trigger rate-limit demo",
       "running": "Sending requests... {count} so far",
       "hit": "Rate limit hit after {count} requests.",

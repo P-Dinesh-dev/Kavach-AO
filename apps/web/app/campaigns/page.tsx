@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import CampaignGraph from "@/components/CampaignGraph";
 import { AvatarStack, Empty, Notice, PageHead, Section, Spark, Stat, initials } from "@/components/ui";
 import { errorMessage } from "@/lib/api";
-import { getCampaigns, kindLabel, type CampaignsResponse } from "@/lib/campaigns";
+import { getCampaigns, type CampaignsResponse } from "@/lib/campaigns";
 import { formatDateTimeIn, useLang, useT, type MessageKey, type TFunction } from "@/lib/i18n";
 
 // Plain-English names for the finding kinds on the graph's edges (the three that have a translation).
@@ -16,7 +16,7 @@ const KIND_KEYS: Record<string, MessageKey> = {
 
 function kindName(t: TFunction, kind: string): string {
   const key = KIND_KEYS[kind];
-  return key ? t(key) : kindLabel(kind);
+  return key ? t(key) : t("campaignsExtra.kindOther", { kind: kind.replace(/_/g, " ") });
 }
 
 export default function CampaignsPage() {

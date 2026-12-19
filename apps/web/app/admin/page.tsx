@@ -26,7 +26,7 @@ const USERNAME_RE = /^[a-z0-9_.-]{3,32}$/;
 type Tone = "ok" | "gold" | "signal" | "mute";
 
 const TONE_CLASS: Record<Tone, string> = {
-  ok: "bg-ok/15 text-ok",
+  ok: "bg-ok/15 text-ok-ink",
   gold: "bg-gold/40 text-ink",
   signal: "bg-signal text-ink",
   mute: "bg-ink/10 text-mute",
@@ -486,7 +486,7 @@ export default function AdminPage() {
 
       <Section label={t("admin.demo.title")}>
         <div className="kv-card min-w-0 space-y-3">
-          <p className="text-[13px] leading-relaxed text-mute">{t("admin.demo.lede")}</p>
+          <p className="text-[13px] leading-relaxed text-mute">{t("adminExtra.demo.lede")}</p>
           <button type="button" onClick={runDemo} disabled={demoRunning} className="kv-btn kv-btn-signal">
             {t("admin.demo.run")}
           </button>

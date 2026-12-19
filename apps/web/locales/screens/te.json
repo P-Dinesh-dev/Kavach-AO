@@ -628,5 +628,78 @@
     "note": "వృత్తం పరిమాణం: స్కాన్ చేసిన పేజీలు. రంగు: హ్యాక్ అయిన శాతం (పచ్చ తక్కువ, ఎరుపు ఎక్కువ). సంఖ్యల కోసం వృత్తంపై క్లిక్ చేయండి.",
     "popup": "స్కాన్ చేసినవి: {scanned} | హ్యాక్ అయినవి: {compromised} ({rate}%)",
     "boundary": "సరిహద్దు: DataMeet ద్వారా Survey of India రూపురేఖ (CC0)"
+  },
+  "usageExtra": {
+    "period": {
+      "day": "రోజు",
+      "month": "నెల"
+    },
+    "unit": {
+      "requests": "అభ్యర్థనలు",
+      "tokens": "టోకెన్లు",
+      "searches": "శోధనలు",
+      "units": "యూనిట్లు"
+    },
+    "yes": "అవును",
+    "no": "కాదు",
+    "nullValue": "విలువ లేదు",
+    "category": {
+      "other": "ఇతరాలు"
+    }
+  },
+  "healthExtra": {
+    "stat": {
+      "total_scans": "మొత్తం స్కాన్లు",
+      "watchlist_count": "నిఘా జాబితా సంఖ్య"
+    }
+  },
+  "charts": {
+    "green": "ఆకుపచ్చ (శుభ్రం)",
+    "amber": "పసుపు (అనుమానాస్పదం)",
+    "red": "ఎరుపు (హ్యాక్ అయింది)",
+    "unknown": "తెలియదు",
+    "empty": "ఈ కాలానికి ఇంకా డేటా లేదు.",
+    "aria": "స్టేటస్ వారీగా తనిఖీ చేసిన పేజీల రోజువారీ సంఖ్య",
+    "tooltip": "{date} {label}: {count}",
+    "idle": "నిష్క్రియం"
+  },
+  "adminExtra": {
+    "demo": {
+      "lede": "API 429 (అభ్యర్థనలు ఎక్కువయ్యాయి) ఇచ్చే వరకు /api/stats కు వేగంగా GET అభ్యర్థనలు పంపుతుంది. ఇది మీ స్వంత అభ్యర్థన పరిమితిని మాత్రమే వాడుతుంది."
+    }
+  },
+  "evidenceExtra": {
+    "what": {
+      "sitemap": "సైట్ స్వంత సైట్‌మ్యాప్‌లో ఉంది",
+      "hunterSearch": "Google శోధనలో కనుగొనబడింది",
+      "hunterSearchQuery": "Google శోధనలో కనుగొనబడింది ({query})",
+      "huntWord": "హంట్",
+      "flagged": "అనుమానాస్పదంగా గుర్తించబడింది",
+      "cloaking": "సందర్శకులకు కనిపించని స్పామ్‌ను Google కి చూపుతుంది",
+      "redirectHijack": "Google నుండి వచ్చే ఫోన్లు బెట్టింగ్ సైట్లకు మళ్లించబడతాయి",
+      "injectedSpam": "పేజీలో స్పామ్ పదాలు లేదా దాచిన లింకులు",
+      "gambling": "పేజీలో జూదం సంబంధిత టెక్స్ట్ చొప్పించబడింది",
+      "gamblingTerms": "{text} ({terms})",
+      "indexedLive": "Google ఇండెక్స్ చేసింది, ఇంకా పని చేస్తోంది",
+      "indexedGone": "Google ఇండెక్స్ చేసింది (ఇప్పుడు లోడ్ కావడం లేదు)",
+      "withReason": "{text}: {reason}"
+    },
+    "view": {
+      "desktop": "సాధారణ సందర్శకులు",
+      "googlebot": "Googlebot",
+      "mobileGoogle": "Google నుండి ఫోన్లు",
+      "sentTo": "{host} కి పంపబడింది",
+      "noAnswer": "స్పందన లేదు",
+      "error": "{status} ఎర్రర్",
+      "spam": "స్పామ్ పేజీ",
+      "normal": "సాధారణ పేజీ"
+    },
+    "viewLine": "{label}: {text}"
+  },
+  "campaignsExtra": {
+    "kindOther": "ఇతర: {kind}"
+  },
+  "memoryExtra": {
+    "kindOther": "ఇతర: {kind}"
   }
 }

@@ -18,7 +18,7 @@ function Term({ word, children }: { word: string; children: ReactNode }) {
 function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
   return (
     <section className="kv-card flex min-w-0 flex-col gap-3">
-      <p className="kv-mid text-ink/20" aria-hidden="true">
+      <p className="kv-mid text-ink/45" aria-hidden="true">
         {String(n).padStart(2, "0")}
       </p>
       <div className="space-y-2.5">

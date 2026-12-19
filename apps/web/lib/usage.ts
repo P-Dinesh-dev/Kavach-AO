@@ -71,7 +71,7 @@ export function statusBadgeClass(s: string | null | undefined): string {
     case "warn":
       return "bg-gold text-ink ring-gold";
     case "ok":
-      return "bg-ok/15 text-ok ring-ok/40";
+      return "bg-ok/15 text-ok-ink ring-ok/40";
     default:
       return "bg-ink/5 text-mute ring-line";
   }
@@ -158,9 +158,13 @@ export function relativeTime(when: string | number | null | undefined, now: numb
   return diff > 0 ? `in ${text}` : `${text} ago`;
 }
 
+/** Values the page translates itself (yes, no, no value); every other value is shown as text. */
+export type LiveTag = "yes" | "no" | "null";
+
 export interface LiveFact {
   key: string;
   value: string;
+  tag: LiveTag | null;
   isError: boolean;
 }
 
@@ -170,8 +174,15 @@ export function liveFacts(live: Record<string, unknown> | null): LiveFact[] {
   return Object.entries(live).map(([key, v]) => ({
     key,
     value: formatValue(v),
+    tag: liveTag(v),
     isError: key === "error",
   }));
+}
+
+function liveTag(v: unknown): LiveTag | null {
+  if (v === null || v === undefined) return "null";
+  if (typeof v === "boolean") return v ? "yes" : "no";
+  return null;
 }
 
 function formatValue(v: unknown): string {

@@ -4,7 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Dist, Empty, Notice, PageHead, Row, Section, Spark, Stat, initials } from "@/components/ui";
 import { errorMessage } from "@/lib/api";
 import { formatDateTimeIn, useLang, useT, type MessageKey, type TFunction } from "@/lib/i18n";
-import { getMemoryStats, kindLabel, searchMemory, type MemoryItem, type MemoryStats } from "@/lib/memory";
+import { getMemoryStats, searchMemory, type MemoryItem, type MemoryStats } from "@/lib/memory";
 
 // Names for the memory kinds (the three the API uses today); anything else is shown as it came.
 const KIND_KEYS: Record<string, MessageKey> = {
@@ -15,7 +15,7 @@ const KIND_KEYS: Record<string, MessageKey> = {
 
 function kindName(t: TFunction, kind: string): string {
   const key = KIND_KEYS[kind];
-  return key ? t(key) : kindLabel(kind);
+  return key ? t(key) : t("memoryExtra.kindOther", { kind: kind.replace(/_/g, " ") });
 }
 
 type Loaded = { q: string; items: MemoryItem[] } | { q: string; error: string };

@@ -1,23 +1,25 @@
 import type { TimeseriesPoint } from "@/lib/types";
 import { Empty } from "@/components/ui";
+import { useT, type MessageKey } from "@/lib/i18n";
 
 // Plain SVG, no chart library. One stacked bar per day: clean (ok green) at the bottom, then suspicious
 // (gold), compromised (signal), and unknown (mute) on top. SVG needs literal colours, so the hex
-// values below match the tokens in globals.css.
+// values below match the tokens in globals.css. Labels are translated keys.
 const SERIES = [
-  { key: "green", label: "Green (clean)", fill: "#2f8f5b", swatch: "bg-ok" },
-  { key: "amber", label: "Amber (suspicious)", fill: "#ffb443", swatch: "bg-gold" },
-  { key: "red", label: "Red (compromised)", fill: "#ff4f1a", swatch: "bg-signal" },
-  { key: "unknown", label: "Unknown", fill: "#6b6962", swatch: "bg-mute" },
-] as const;
+  { key: "green", labelKey: "charts.green", fill: "#2f8f5b", swatch: "bg-ok" },
+  { key: "amber", labelKey: "charts.amber", fill: "#ffb443", swatch: "bg-gold" },
+  { key: "red", labelKey: "charts.red", fill: "#ff4f1a", swatch: "bg-signal" },
+  { key: "unknown", labelKey: "charts.unknown", fill: "#6b6962", swatch: "bg-mute" },
+] as const satisfies readonly { key: string; labelKey: MessageKey; fill: string; swatch: string }[];
 
 const W = 900;
 const H = 240;
 const PAD = { top: 12, right: 12, bottom: 28, left: 44 };
 
 export default function StackedBars({ data }: { data: TimeseriesPoint[] }) {
+  const t = useT();
   if (data.length === 0) {
-    return <Empty>No data for this period yet.</Empty>;
+    return <Empty>{t("charts.empty")}</Empty>;
   }
 
   const totals = data.map((d) => SERIES.reduce((sum, s) => sum + (Number(d[s.key]) || 0), 0));
@@ -31,7 +33,7 @@ export default function StackedBars({ data }: { data: TimeseriesPoint[] }) {
 
   return (
     <figure className="space-y-4">
-      <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label="Daily count of checked pages by status">
+      <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={t("charts.aria")}>
         {/* y-axis: 0, half, max */}
         {[0, max / 2, max].map((t) => (
           <g key={t}>
@@ -55,7 +57,7 @@ export default function StackedBars({ data }: { data: TimeseriesPoint[] }) {
                 acc += v;
                 return (
                   <rect key={s.key} x={x} y={top} width={barW} height={Math.max(0, h)} fill={s.fill}>
-                    <title>{`${d.date} ${s.label}: ${v}`}</title>
+                    <title>{t("charts.tooltip", { date: d.date, label: t(s.labelKey), count: v })}</title>
                   </rect>
                 );
               })}
@@ -77,7 +79,7 @@ export default function StackedBars({ data }: { data: TimeseriesPoint[] }) {
         {SERIES.map((s) => (
           <span key={s.key} className="kv-chip">
             <span className={`inline-block h-2 w-2 rounded-full ${s.swatch}`} />
-            {s.label}
+            {t(s.labelKey)}
           </span>
         ))}
       </figcaption>

@@ -186,10 +186,10 @@ export default function AgentTile({
             <i className={`h-2.5 w-2.5 rounded-full ${running ? "bg-signal shadow-[0_0_8px_#ff4f1a]" : "bg-paper/15"}`} />
           </span>
           <div className="min-w-0 flex-1">
-            <h3 className="flex items-center gap-2 font-display text-[18px] capitalize leading-none text-paper [font-variation-settings:'wght'_760,'wdth'_108]">
+            <h2 className="flex items-center gap-2 font-display text-[18px] capitalize leading-none text-paper [font-variation-settings:'wght'_760,'wdth'_108]">
               <span className="truncate">{agentLabel}</span>
               {running && <Pulse />}
-            </h3>
+            </h2>
             <p className="mt-1 truncate font-mono text-[9.5px] uppercase tracking-[0.12em] text-mute-ink">
               {roleKey ? t(roleKey) : t("agents.role.default")}
             </p>

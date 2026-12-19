@@ -3,11 +3,22 @@
 import { useEffect, useState } from "react";
 import StackedBars from "@/components/StackedBars";
 import { Empty, Notice, PageHead, Row, Section, Spark, Stat } from "@/components/ui";
-import { useT } from "@/lib/i18n";
+import { useT, type MessageKey, type TFunction } from "@/lib/i18n";
 import { errorMessage, getRegions, getStats, getTimeseries } from "@/lib/api";
 import { authRequired, isLoggedIn } from "@/lib/auth";
 import { numericStats, pct, stateSectorRows, totalsOf } from "@/lib/health";
 import type { RegionRow, Stats, TimeseriesPoint } from "@/lib/types";
+
+// Totals tiles come from GET /api/stats (keys from the API). Known keys are translated; any other is shown as the API named it.
+const STAT_KEYS: Partial<Record<string, MessageKey>> = {
+  total_scans: "healthExtra.stat.total_scans",
+  watchlist_count: "healthExtra.stat.watchlist_count",
+};
+
+function statLabel(t: TFunction, key: string): string {
+  const messageKey = STAT_KEYS[key];
+  return messageKey ? t(messageKey) : key.replace(/_/g, " ");
+}
 
 // Two-letter avatar for a state name: "Andhra Pradesh" -> "AP", "Telangana" -> "TE".
 function stateInitials(state: string | null): string {
@@ -77,7 +88,7 @@ export default function HealthPage() {
         </Stat>
         <div className="grid grid-cols-2 gap-3.5 md:grid-cols-1">
           {extraTiles.length > 0 ? (
-            extraTiles.map(([k, v]) => <Stat key={k} label={k.replace(/_/g, " ")} value={v.toLocaleString()} />)
+            extraTiles.map(([k, v]) => <Stat key={k} label={statLabel(t, k)} value={v.toLocaleString()} />)
           ) : (
             <>
               <Stat label={t("health.compromised")} value={regionTotals.compromised.toLocaleString()} tone="signal" />

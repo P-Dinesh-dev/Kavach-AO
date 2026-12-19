@@ -16,7 +16,7 @@ export function formatDateTime(ts: string | null | undefined): string {
 export function levelClass(level: Level | null | undefined): string {
   switch (level) {
     case "green":
-      return "bg-ok/12 text-ok ring-ok/30";
+      return "bg-ok/12 text-ok-ink ring-ok/30";
     case "amber":
       return "bg-gold/25 text-amber-800 ring-gold/50";
     case "red":
@@ -37,7 +37,7 @@ export function stateClass(state: string | null): string {
     case "running":
       return "bg-ink text-paper ring-ink";
     case "done":
-      return "bg-ok/12 text-ok ring-ok/30";
+      return "bg-ok/12 text-ok-ink ring-ok/30";
     case "failed":
       return "bg-signal text-ink ring-signal";
     case "skipped":

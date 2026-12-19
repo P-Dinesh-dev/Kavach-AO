@@ -295,7 +295,7 @@
   "twins": {
     "eyebrow": "Lookalikes",
     "title": "Domains copying official sites",
-    "lede": "Look-alike domains copy an official site’s name to fool people.",
+    "lede": "Look-alike domains copy an official site's name to fool people.",
     "formLabel": "Check look-alikes for a site",
     "starting": "Starting...",
     "start": "Start Twin Hunter",
@@ -628,5 +628,78 @@
     "note": "Circle size: pages scanned. Colour: share compromised (green low, red high). Click a circle for numbers.",
     "popup": "Scanned: {scanned} | Compromised: {compromised} ({rate}%)",
     "boundary": "Boundary: Survey of India outline via DataMeet (CC0)"
+  },
+  "usageExtra": {
+    "period": {
+      "day": "day",
+      "month": "month"
+    },
+    "unit": {
+      "requests": "requests",
+      "tokens": "tokens",
+      "searches": "searches",
+      "units": "units"
+    },
+    "yes": "yes",
+    "no": "no",
+    "nullValue": "no value",
+    "category": {
+      "other": "Other"
+    }
+  },
+  "healthExtra": {
+    "stat": {
+      "total_scans": "Total scans",
+      "watchlist_count": "Watchlist count"
+    }
+  },
+  "charts": {
+    "green": "Green (clean)",
+    "amber": "Amber (suspicious)",
+    "red": "Red (compromised)",
+    "unknown": "Unknown",
+    "empty": "No data for this period yet.",
+    "aria": "Daily count of checked pages by status",
+    "tooltip": "{date} {label}: {count}",
+    "idle": "idle"
+  },
+  "adminExtra": {
+    "demo": {
+      "lede": "Sends quick GET requests to /api/stats until the API answers 429 (Too Many Requests). It only uses your own request budget."
+    }
+  },
+  "evidenceExtra": {
+    "what": {
+      "sitemap": "Listed in the site's own sitemap",
+      "hunterSearch": "Found in Google search",
+      "hunterSearchQuery": "Found in Google search ({query})",
+      "huntWord": "hunt",
+      "flagged": "Flagged as suspicious",
+      "cloaking": "Google is shown spam that visitors do not see",
+      "redirectHijack": "Phones from Google are redirected to betting sites",
+      "injectedSpam": "Spam words or hidden links in the page",
+      "gambling": "Gambling text planted in the page",
+      "gamblingTerms": "{text} ({terms})",
+      "indexedLive": "Indexed by Google and still live",
+      "indexedGone": "Indexed by Google (no longer loads)",
+      "withReason": "{text}: {reason}"
+    },
+    "view": {
+      "desktop": "Normal visitors",
+      "googlebot": "Googlebot",
+      "mobileGoogle": "Phones from Google",
+      "sentTo": "sent to {host}",
+      "noAnswer": "no answer",
+      "error": "{status} error",
+      "spam": "spam page",
+      "normal": "normal page"
+    },
+    "viewLine": "{label}: {text}"
+  },
+  "campaignsExtra": {
+    "kindOther": "Other: {kind}"
+  },
+  "memoryExtra": {
+    "kindOther": "Other: {kind}"
   }
 }
