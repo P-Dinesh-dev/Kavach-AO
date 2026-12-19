@@ -1,0 +1,152 @@
+{
+  "generated_at": "2026-12-19T05:56:29+00:00",
+  "mode": "real",
+  "label": "REAL PAGES, grouped by site, held out",
+  "seed": 42,
+  "versions": {
+    "sklearn": "1.9.1",
+    "numpy": "2.5.5"
+  },
+  "data": {
+    "real_pages_total": 361,
+    "real_per_label_total": {
+      "spam": 192,
+      "clean": 169
+    },
+    "synthetic_training_rows": 1020,
+    "dev": {
+      "n": 261,
+      "per_label": {
+        "clean": 119,
+        "spam": 142
+      },
+      "sites": 29
+    },
+    "test": {
+      "n": 100,
+      "per_label": {
+        "spam": 50,
+        "clean": 50
+      },
+      "sites": 13,
+      "per_language": {
+        "en": 100
+      }
+    },
+    "targets": {
+      "spam": 50,
+      "clean": 50,
+      "met": true
+    }
+  },
+  "split": {
+    "method": "whole-site greedy assignment (seeded) to test until 50 spam / 50 clean; StratifiedGroupKFold(5) on dev",
+    "site_overlap_dev_test": 0,
+    "synthetic_in_test": false,
+    "C_selected_by_cv": 0.5
+  },
+  "threshold": {
+    "value": 0.1882,
+    "chosen_on": "out-of-fold validation predictions (dev pages only)",
+    "precision_target": 0.9,
+    "target_met_on_validation": true,
+    "validation_metrics": {
+      "precision": 0.9139,
+      "recall": 0.9718,
+      "f1": 0.942,
+      "confusion": {
+        "tp": 138,
+        "fp": 13,
+        "fn": 4,
+        "tn": 106
+      }
+    }
+  },
+  "test_metrics": {
+    "n": 100,
+    "n_spam": 50,
+    "n_clean": 50,
+    "threshold": 0.1882,
+    "precision": 0.9216,
+    "recall": 0.94,
+    "f1": 0.9307,
+    "accuracy": 0.93,
+    "confusion": {
+      "tp": 47,
+      "fp": 4,
+      "fn": 3,
+      "tn": 46
+    },
+    "roc_auc": 0.9788,
+    "pr_auc": 0.9844
+  },
+  "confidence_intervals_95": {
+    "resamples": 1000,
+    "seed": 42,
+    "precision": {
+      "low": 0.8333,
+      "high": 0.9815,
+      "undefined_resamples": 0
+    },
+    "recall": {
+      "low": 0.8627,
+      "high": 1.0,
+      "undefined_resamples": 0
+    }
+  },
+  "per_language": {
+    "en": {
+      "n": 100,
+      "n_spam": 50,
+      "n_clean": 50,
+      "precision": 0.9216,
+      "recall": 0.94,
+      "f1": 0.9307,
+      "confusion": {
+        "tp": 47,
+        "fp": 4,
+        "fn": 3,
+        "tn": 46
+      }
+    },
+    "hi": {
+      "n": 0
+    },
+    "te": {
+      "n": 0
+    },
+    "mixed": {
+      "n": 0
+    }
+  },
+  "robustness": {
+    "clean_recall": 0.94,
+    "perturbations": {
+      "leetspeak": {
+        "recall": 0.94,
+        "delta_vs_clean_recall": 0.0
+      },
+      "zero_width": {
+        "recall": 0.94,
+        "delta_vs_clean_recall": 0.0
+      },
+      "homoglyph": {
+        "recall": 0.94,
+        "delta_vs_clean_recall": 0.0
+      },
+      "separator_not_designed_against": {
+        "recall": 0.94,
+        "delta_vs_clean_recall": 0.0
+      }
+    }
+  },
+  "targets": {
+    "precision_ge_0.90": true,
+    "recall_ge_0.85": true,
+    "test_size_50_spam_50_clean": true
+  },
+  "error_review": {
+    "false_positives": 4,
+    "false_negatives": 3
+  }
+}
