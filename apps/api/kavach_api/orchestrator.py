@@ -472,7 +472,7 @@ def build_scan_graph(run: _Run) -> Any:
             default=str,
         )
         found = await _run_agent(run, "translator", arg=payload, url=state["domain"], emit=emit,
-                                  limit_s=run.left_s(run.settings.scan_translator_limit_s, 16))
+                                  limit_s=run.left_s(run.settings.scan_translator_limit_s, 22))
         await _persist(run, found, emit)
         return {"findings": found}
 

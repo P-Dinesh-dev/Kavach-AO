@@ -39,9 +39,11 @@ MAX_SUSPICIOUS_FINDINGS = 20
 MAX_CONTENT_SWEEP = 40  # live subdomain homepages read once as Googlebot
 CONTENT_SWEEP_CONCURRENCY = 8
 CONTENT_SWEEP_TIMEOUT_S = 12.0
-MAX_PAGE_SWEEP = 80  # inner pages linked from the main homepage, read once as Googlebot
+# Each server gets one request every 2 s (DomainThrottle, shared with the other agents), so ~15 pages fit the scan's
+# page budget: the most suspicious inner pages first, then the site's own sitemap entries.
+MAX_PAGE_SWEEP = 12  # inner pages linked from the main homepage, read once as Googlebot
 SITEMAP_BUDGET_S = 15.0  # robots.txt + the site's own sitemaps, read in parallel with the homepage
-MAX_SITEMAP_PAGES = 30  # sitemap entries added to the inner-page sweep, spam-named ones first
+MAX_SITEMAP_PAGES = 6  # sitemap entries added to the inner-page sweep, spam-named ones first
 # Each sweep gets its own wall-clock budget inside the agent's time limit; pages not read in time are
 # listed as unchecked (never "clean") instead of failing the whole agent (svpec.edu.in, Dec 2026).
 SUB_SWEEP_BUDGET_S = 25.0
@@ -98,6 +100,7 @@ class _Signals:
     header_gaps: list[str] = field(default_factory=list)  # data only, never a finding
     server: str | None = None
     unchecked: list[str] = field(default_factory=list)  # checks that failed: never report clean
+    coverage: list[str] = field(default_factory=list)  # partly done but most of it checked: said, not blocking
     sub_spam: list[_SubSpam] = field(default_factory=list)  # live subdomains serving injected spam
     page_spam: list[_SubSpam] = field(default_factory=list)  # inner pages with planted gambling text
     spam_sitemaps: list[str] = field(default_factory=list)  # sitemap files whose own names are gambling spam
@@ -493,9 +496,10 @@ class LocksmithAgent(BaseAgent):
                     agent=self.name,
                     kind="clean",
                     severity=0,
-                    summary=f"No gambling-named subdomains, unclaimed hosts or outdated software found for {domain}.",
+                    summary=f"No gambling-named subdomains, unclaimed hosts or outdated software found for {domain}."
+                    + (f" Coverage: {'; '.join(sig.coverage)}." if sig.coverage else ""),
                     url=url,
-                    data={"header_gaps": sig.header_gaps, "server": sig.server},
+                    data={"header_gaps": sig.header_gaps, "server": sig.server, "coverage": sig.coverage},
                 )
             )
             return findings
@@ -634,7 +638,9 @@ class LocksmithAgent(BaseAgent):
 
         results, cut = await _gather_within([one(u) for u in links], _left(deadline, PAGE_SWEEP_BUDGET_S))
         if cut:
-            sig.unchecked.append(f"{cut} of {len(links)} inner pages (time limit)")
+            note = f"{len(links) - cut} of {len(links)} inner pages read ({cut} not reached in the time budget)"
+            # Most pages read: a stated coverage note. Most pages missed: not enough to call the site clean.
+            (sig.coverage if cut * 2 <= len(links) else sig.unchecked).append(note)
         sig.page_spam = [r for r in results if r is not None]
         if sig.page_spam:
             await self.step(emit, f"Found planted gambling text on {len(sig.page_spam)} page(s): "

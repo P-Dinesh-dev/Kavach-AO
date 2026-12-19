@@ -19,8 +19,8 @@ from .render import render_report
 from .risk import risk_score
 from .telugu import llm_translate, sarvam_translate
 
-REPORT_BUDGET_S = 14.0  # the AI-written report; longer than this falls back to the template
-TELUGU_BUDGET_S = 10.0  # the Telugu translation; longer than this keeps the report in English only
+REPORT_BUDGET_S = 10.0  # the AI-written report; longer than this falls back to the template
+TELUGU_BUDGET_S = 8.0  # the Telugu translation; longer than this keeps the report in English only
 
 SCAN_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 

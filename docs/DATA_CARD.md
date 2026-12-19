@@ -6,8 +6,8 @@
 |---|---|---|---|
 | `agents/classifier/seed_data.jsonl` | 60 (30 spam, 30 clean) | Original seed, synthetic. Used by the unit tests. | In repo |
 | `data/classifier/synthetic_train.jsonl` | 1,020 (450 spam, 570 clean) | Synthetic training rows, from `agents/classifier/augment.py` | Generated, training only |
-| `data/classifier/real_pages.jsonl` | not yet built | Real labelled pages, from `scripts/build_classifier_dataset.py` | **Pending the cloud run** |
-| `data/classifier/eval_report.json`, `error_review.csv` | - | Real evaluation output | Pending |
+| `data/classifier/real_pages.jsonl` | 361 (192 spam, 169 clean, 42 sites; 355 English, 6 mixed) | Real labelled pages, from `scripts/build_classifier_dataset.py` (cloud run, 19 Dec 2026) | Built; git-ignored (third-party page text) |
+| `data/classifier/eval_report.json`, `error_review.csv` | 100 test pages, 7 errors | Real evaluation output | In repo; every error has a written reason |
 | `data/classifier/eval_report_synthetic.json`, `error_review_synthetic.csv` | - | Pipeline check, labelled synthetic only | Generated |
 
 ## Real pages (`real_pages.jsonl`)

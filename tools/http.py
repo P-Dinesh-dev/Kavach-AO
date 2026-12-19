@@ -310,13 +310,16 @@ async def fetch(
     *,
     follow: bool = True,
     timeout: float | None = None,  # noqa: ASYNC109
-    block_private: bool = False,
+    block_private: bool | None = None,
 ) -> FetchResult:
     """Fetch one URL as a crawler profile. Records every redirect hop in `redirect_chain`.
 
-    `block_private=True` (used by the public link check) refuses any hop, including the first, whose
-    host is or resolves to a loopback/private/link-local/reserved address, so a public link cannot
-    redirect the server into its own network (SSRF)."""
+    Every hop, including the first, whose host is or resolves to a loopback/private/link-local/reserved address
+    is refused, so neither a scan target nor a redirect can steer Kavach into its own network (SSRF). This is on
+    by default and off only in lab mode (ALLOW_LAB_TARGETS, for the local cloaking test site) or when a caller
+    passes block_private=False explicitly."""
+    if block_private is None:
+        block_private = not get_settings().allow_lab_targets
     timeout = timeout or get_settings().http_timeout_s
     started = time.monotonic()
     result = FetchResult(url=url, profile=profile, final_url=url)

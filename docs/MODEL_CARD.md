@@ -1,9 +1,13 @@
 # Model card: Kavach spam classifier (phase 2)
 
-**Status: not yet validated on real pages.** The real evaluation needs `data/classifier/real_pages.jsonl`, built on the
-cloud host by `scripts/build_classifier_dataset.py` from Kavach's own evidence. Until that run and
-`agents.classifier.evaluate` have completed, the hackathon requirement R2 ("detection with measured accuracy") is not
-met. The only numbers below are the synthetic ones, and they are labelled as such.
+**Status: validated on real pages (19 Dec 2026).** On 100 held-out real pages (50 compromised, 50 clean, split by
+site so no site is in both training and test): precision **0.922** (95% bootstrap CI 0.833-0.982), recall **0.940**
+(CI 0.863-1.000), ROC-AUC 0.979. Full report: `data/classifier/eval_report.json`, `docs/EVALUATION_CLASSIFIER.md`;
+every error reviewed in `data/classifier/error_review.csv`. All real test pages are English; Hindi and Telugu are
+covered by synthetic training rows only, so their real-page accuracy is not measured. The shipped model
+(`data/models/kavach_clf.joblib`, trained on all real + synthetic rows) scores every Chameleon view in live scans
+(`finding.data["classifier"]`); it is advisory and does not change the verdict. Synthetic-only numbers further down
+are a pipeline check and are labelled as such.
 
 ## Summary
 
