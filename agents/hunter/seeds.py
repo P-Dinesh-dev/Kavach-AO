@@ -32,12 +32,42 @@ KEYWORD_GROUPS: tuple[str, ...] = (
 
 # Parent domains for certificate-log checks, in addition to domains seen in results.
 # Kept small: gov.in and nic.in are far too large to query.
+# Every hunt checks a few of these in turn (see PORTALS_PER_HUNT in the Hunter), so successive hunts cover
+# every state and union territory instead of re-reading the same five portals.
 STATE_PORTALS: tuple[str, ...] = (
     "odisha.gov.in",
     "maharashtra.gov.in",
     "mahaonline.gov.in",
     "bihar.gov.in",
     "delhi.gov.in",
+    "up.gov.in",
+    "rajasthan.gov.in",
+    "mp.gov.in",
+    "tn.gov.in",
+    "kerala.gov.in",
+    "karnataka.gov.in",
+    "telangana.gov.in",
+    "ap.gov.in",
+    "wb.gov.in",
+    "gujarat.gov.in",
+    "punjab.gov.in",
+    "haryana.gov.in",
+    "assam.gov.in",
+    "jharkhand.gov.in",
+    "cgstate.gov.in",
+    "uk.gov.in",
+    "hp.gov.in",
+    "goa.gov.in",
+    "tripura.gov.in",
+    "manipur.gov.in",
+    "meghalaya.gov.in",
+    "nagaland.gov.in",
+    "mizoram.gov.in",
+    "sikkim.gov.in",
+    "arunachalpradesh.gov.in",
+    "jk.gov.in",
+    "chandigarh.gov.in",
+    "py.gov.in",
 )
 
 # VALIDATION ONLY. Never auto-reported.

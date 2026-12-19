@@ -46,6 +46,7 @@ WEIGHT_FLOOR = 0.2  # a source that found nothing in validation is down-weighted
 VALIDATION_TERMS = ["togel", "slot", "satta", "casino", "rummy", "teen patti", "apk", "gacor"]
 WEIGHTS_FILE = "source_weights.json"
 FRONTIER_FILE = "frontier.json"
+PORTALS_PER_HUNT = 5  # state portals whose certificate logs one hunt reads; the next hunt takes the next five
 MAX_PAGE = 4  # result pages 0..4 for a query, then back to page 0
 PAGE_KNOWN_SHARE = 0.8  # this share of official results already known => go one page deeper
 TBS_RECENT = "qdr:m"  # Google time filter: indexed in the last month
@@ -136,6 +137,7 @@ class _Frontier:
     known_hosts: set[str] = field(default_factory=set)  # hosts already reported, no www.
     seen_hosts: list[str] = field(default_factory=list)  # every official host a grid query returned, oldest first
     brands_done: dict[str, str] = field(default_factory=dict)  # lowercase brand -> ISO time searched
+    portal_cursor: int = 0  # index into STATE_PORTALS where the next hunt's certificate-log check starts
 
     @classmethod
     def load(cls, path: Path) -> _Frontier:
@@ -150,7 +152,9 @@ class _Frontier:
         hosts = data.get("known_hosts", [])
         seen = data.get("seen_hosts", [])
         brands = data.get("brands_done", {})
+        portal = data.get("portal_cursor", 0)
         return cls(
+            portal_cursor=portal if _is_index(portal) else 0,
             cursor=cursor if _is_index(cursor) else 0,
             pages={
                 k: v for k, v in pages.items() if isinstance(k, str) and _is_index(v) and v <= MAX_PAGE
@@ -170,6 +174,7 @@ class _Frontier:
             "known_hosts": sorted(self.known_hosts),
             "seen_hosts": self.seen_hosts[-MAX_SEEN_HOSTS:],
             "brands_done": dict(sorted(self.brands_done.items())),
+            "portal_cursor": self.portal_cursor,
         }
         path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
@@ -315,10 +320,11 @@ class HunterAgent(BaseAgent):
                 for r in results:
                     self._add_url(cands, r.url, r.title, r.snippet, q, "search", r.extra)
 
-        parents = self._crt_parents(cands)
+        parents = self._crt_parents(cands, frontier)
         if parents:
             await self.step(emit, f"Checking certificate logs for {len(parents)} official domains", domains=parents)
         looked = await _cert_lookups(parents, CRT_STEP_BUDGET_S)
+        already = 0
         for parent, names in looked:  # parent order, so the leads come out the same every run
             for cert in names or []:
                 host = _clean_host(cert.name)
@@ -326,7 +332,12 @@ class HunterAgent(BaseAgent):
                     continue
                 url = f"https://{host}/"
                 if scoring.url_score(url).terms:  # gambling-style label in the name
+                    if _bare(host) in frontier.known_hosts:
+                        already += 1  # reported by an earlier hunt: only new names are news
+                        continue
                     self._add_url(cands, url, host, "", f"crt.sh {parent}", "crtsh")
+        if already:
+            await self.step(emit, f"Certificate logs: skipped {already} gambling-named host(s) reported in earlier hunts")
         skipped = sum(1 for _, names in looked if names is None)
         if skipped:
             await self.step(
@@ -547,14 +558,19 @@ class HunterAgent(BaseAgent):
             when = when.replace(tzinfo=UTC)
         return now - when < BRAND_COOLDOWN
 
-    def _crt_parents(self, cands: dict[str, _Candidate]) -> list[str]:
+    def _crt_parents(self, cands: dict[str, _Candidate], frontier: _Frontier | None = None) -> list[str]:
         seen: list[str] = []
         for c in cands.values():
             parent = _parent(c.domain)
             if parent.count(".") >= 2 and parent not in seen:  # never query a bare suffix like gov.in
                 seen.append(parent)
         parents = seen[:MAX_CRT_SEEN_DOMAINS]
-        parents += [p for p in STATE_PORTALS if p not in parents]
+        # A different slice of the state portals each hunt, so hunts move across the country.
+        start = frontier.portal_cursor % len(STATE_PORTALS) if frontier else 0
+        turn = [STATE_PORTALS[(start + i) % len(STATE_PORTALS)] for i in range(min(PORTALS_PER_HUNT, len(STATE_PORTALS)))]
+        if frontier:
+            frontier.portal_cursor = (start + len(turn)) % len(STATE_PORTALS)
+        parents += [p for p in turn if p not in parents]
         return parents
 
     def _add_url(
