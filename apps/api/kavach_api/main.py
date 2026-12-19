@@ -94,6 +94,8 @@ class AppDeps:
 
 class ScanIn(BaseModel):
     target: str = Field(min_length=1, max_length=2048)
+    # "deep" (default): every check, full time limits. "quick": finishes in under 2 minutes with fewer pages.
+    mode: Literal["deep", "quick"] = "deep"
 
 
 class HuntIn(BaseModel):
@@ -529,10 +531,10 @@ def create_app(deps: AppDeps | None = None) -> FastAPI:
                                    detail={"reason": "private address"})
                 raise HTTPException(status_code=400, detail="target resolves to a private or internal address")
         scan_id = await create_scan_row(st.store, target=target, domain=domain, kind="scan")
-        await audit_action(request, "start_scan", target=domain, detail={"scan_id": scan_id})
+        await audit_action(request, "start_scan", target=domain, detail={"scan_id": scan_id, "mode": body.mode})
         st.broadcaster.open(scan_id)
         _spawn(app, _background(app, scan_id, run_scan(
-            target, store=st.store, sinks=st.sinks, ctx=st.ctx, scan_id=scan_id, registry=st.registry,
+            target, store=st.store, sinks=st.sinks, ctx=st.ctx, scan_id=scan_id, registry=st.registry, mode=body.mode,
         )))
         return {"scan_id": scan_id}
 

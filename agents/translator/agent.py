@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from agents.core import BaseAgent, Emitter, Finding, LLMError, Verdict
+from agents.core.base import scan_budget
 
 from .certin import build_evidence_pack, report_dir
 from .fallback import fallback_report
@@ -19,8 +20,10 @@ from .render import render_report
 from .risk import risk_score
 from .telugu import llm_translate, sarvam_translate
 
-REPORT_BUDGET_S = 10.0  # the AI-written report; longer than this falls back to the template
-TELUGU_BUDGET_S = 8.0  # the Telugu translation; longer than this keeps the report in English only
+REPORT_BUDGET_S = None  # Deep scan: the AI-written report takes the time it needs
+QUICK_REPORT_BUDGET_S = 10.0  # Quick scan: longer falls back to the template
+TELUGU_BUDGET_S = None
+QUICK_TELUGU_BUDGET_S = 8.0  # Quick scan: longer keeps the report in English only
 
 SCAN_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
@@ -60,7 +63,8 @@ class TranslatorAgent(BaseAgent):
 
         en_text = await self._write_english(site, verdict, findings, emit)
         try:
-            te_text = await asyncio.wait_for(self._translate_telugu(en_text, emit), TELUGU_BUDGET_S)
+            te_text = await asyncio.wait_for(self._translate_telugu(en_text, emit),
+                                             scan_budget(self.ctx, TELUGU_BUDGET_S, QUICK_TELUGU_BUDGET_S))
         except TimeoutError:
             await self.step(emit, "Telugu translation took too long; the report is in English only this time")
             te_text = ""
@@ -112,7 +116,7 @@ class TranslatorAgent(BaseAgent):
 
         try:
             # Keeps the whole scan under 2 minutes; a slow model falls back to the standard template below.
-            await asyncio.wait_for(stream(), REPORT_BUDGET_S)
+            await asyncio.wait_for(stream(), scan_budget(self.ctx, REPORT_BUDGET_S, QUICK_REPORT_BUDGET_S))
             if not "".join(chunks).strip():
                 raise LLMError("model returned no text")
         except Exception as e:  # noqa: BLE001 - any model failure falls back to the template

@@ -701,5 +701,12 @@
   },
   "memoryExtra": {
     "kindOther": "Other: {kind}"
+  },
+  "scanMode": {
+    "legend": "Scan depth",
+    "deep": "Deep scan (recommended)",
+    "deepHelp": "Every check with full time: all inner pages, vulnerability lookups and the AI-written report. Usually 2-5 minutes.",
+    "quick": "Quick scan (under 2 minutes)",
+    "quickHelp": "The same agents with shorter budgets and fewer pages. Every shortcut is listed in the findings."
   }
 }

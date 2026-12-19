@@ -23,11 +23,14 @@ import json
 from typing import Any
 
 from agents.core import BaseAgent, Emitter, Finding
+from agents.core.base import scan_budget
 
 from .reasoning import CONFIRMED_KINDS, RootCause, analyse, hacked_hosts, spam_urls
 
-FORENSIC_BUDGET_S = 8.0
-NARRATIVE_BUDGET_S = 6.0  # the AI's prose summary; the structured analysis stands without it  # all outside lookups together; the agent's own time limit is enforced by the orchestrator
+FORENSIC_BUDGET_S = 70.0
+QUICK_FORENSIC_BUDGET_S = 8.0  # Quick scan (< 2 min): fewer vulnerability-database lookups
+NARRATIVE_BUDGET_S = None
+QUICK_NARRATIVE_BUDGET_S = 6.0  # the AI's prose summary; the structured analysis stands without it  # all outside lookups together; the agent's own time limit is enforced by the orchestrator
 NARRATIVE_SYSTEM = (
     "You explain to the administrator of an Indian government or college website, in plain English, how their site "
     "was most likely hacked and why it stayed hacked. Use ONLY the facts given. Never invent CVE numbers, dates, "
@@ -187,7 +190,7 @@ class PathfinderAgent(BaseAgent):
             }
 
         tasks = [asyncio.create_task(t()) for t in (soft, when, where)]
-        done, pending = await asyncio.wait(tasks, timeout=FORENSIC_BUDGET_S)
+        done, pending = await asyncio.wait(tasks, timeout=scan_budget(self.ctx, FORENSIC_BUDGET_S, QUICK_FORENSIC_BUDGET_S))
         for t in pending:
             t.cancel()
         errors = [str(t.exception()) for t in done if t.exception() is not None]
@@ -210,7 +213,7 @@ class PathfinderAgent(BaseAgent):
                 [{"role": "system", "content": NARRATIVE_SYSTEM},
                  {"role": "user", "content": json.dumps(facts, ensure_ascii=False, default=str)[:6000]}],
                 tier="strong", purpose="pathfinder-narrative", emit=emit, max_tokens=600,
-            ), NARRATIVE_BUDGET_S)
+            ), scan_budget(self.ctx, NARRATIVE_BUDGET_S, QUICK_NARRATIVE_BUDGET_S))
             if text.strip():
                 return text.strip()
         except Exception:  # noqa: BLE001 - the structured analysis stands without the prose

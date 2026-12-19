@@ -93,7 +93,7 @@ then `pnpm exec tsc --noEmit` in `apps/web` when the dashboard packages are inst
 (`scripts/test.sh -k rbac`). `--no-web` skips the type check. Reports: `reports/coverage/index.html` and
 `reports/coverage.xml`. Coverage settings are in `[tool.coverage.*]` in `pyproject.toml`.
 
-Current total: **87.6 %** line and branch coverage over the measured packages (`fail_under = 60`), 961 tests passing.
+Current total: **87.6 %** line and branch coverage over the measured packages (`fail_under = 60`), 967 tests passing.
 
 The end-to-end test (the main flow through the real FastAPI app, about 15 s, offline) is one of the suite:
 

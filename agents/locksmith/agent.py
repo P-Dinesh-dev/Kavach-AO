@@ -28,6 +28,7 @@ import tools.http as http_tool
 import tools.scoring as scoring_tool
 import tools.sitemap as sitemap_tool
 from agents.core import BaseAgent, Emitter, Finding, LLMError
+from agents.core.base import scan_budget
 from agents.locksmith import outdated, prompts, schemas, signatures
 from tools.models import FetchResult
 
@@ -38,20 +39,26 @@ MAX_HTTP_CHECKS = 20
 MAX_SUSPICIOUS_FINDINGS = 20
 MAX_CONTENT_SWEEP = 40  # live subdomain homepages read once as Googlebot
 CONTENT_SWEEP_CONCURRENCY = 8
-CONTENT_SWEEP_TIMEOUT_S = 12.0
+CONTENT_SWEEP_TIMEOUT_S = 20.0
+QUICK_CONTENT_SWEEP_TIMEOUT_S = 12.0
 # Each server gets one request every 2 s (DomainThrottle, shared with the other agents), so ~15 pages fit the scan's
 # page budget: the most suspicious inner pages first, then the site's own sitemap entries.
-MAX_PAGE_SWEEP = 12  # inner pages linked from the main homepage, read once as Googlebot
+MAX_PAGE_SWEEP = 80  # inner pages linked from the main homepage, read once as Googlebot (Deep scan)
+QUICK_MAX_PAGE_SWEEP = 12  # Quick scan: what fits ~30 s at one request per 2 s per server
 SITEMAP_BUDGET_S = 15.0  # robots.txt + the site's own sitemaps, read in parallel with the homepage
-MAX_SITEMAP_PAGES = 6  # sitemap entries added to the inner-page sweep, spam-named ones first
+MAX_SITEMAP_PAGES = 30
+QUICK_MAX_SITEMAP_PAGES = 6  # sitemap entries added to the inner-page sweep, spam-named ones first
 # Each sweep gets its own wall-clock budget inside the agent's time limit; pages not read in time are
 # listed as unchecked (never "clean") instead of failing the whole agent (svpec.edu.in, Dec 2026).
-SUB_SWEEP_BUDGET_S = 25.0
-PAGE_SWEEP_BUDGET_S = 30.0
+SUB_SWEEP_BUDGET_S = 60.0
+QUICK_SUB_SWEEP_BUDGET_S = 25.0
+PAGE_SWEEP_BUDGET_S = 75.0
+QUICK_PAGE_SWEEP_BUDGET_S = 30.0
 # Every page read of one run (certificate names, DNS, subdomain and inner-page sweeps) must finish within this
 # many seconds of the run start. The orchestrator kills the whole agent at 240 s, which would turn every
 # finding into one "retry later", so the sweeps leave room for the homepage checks and the AI ranking.
-READ_BUDGET_S = 50.0  # whole scan < 2 min; was 150 s (Dec 2026 scans took 2-6 min)
+READ_BUDGET_S = 150.0
+QUICK_READ_BUDGET_S = 50.0  # Quick scan (< 2 min); Deep scans use the full 150 s  # whole scan < 2 min; was 150 s (Dec 2026 scans took 2-6 min)
 # Name parts that make a subdomain look like gambling spam. Only used to decide which subdomains are read first.
 _BETTING_WORDS = (
     "bet", "casino", "slot", "win", "toto", "gacor", "judi", "togel", "satta", "matka", "rummy", "jackpot",
@@ -305,7 +312,8 @@ class LocksmithAgent(BaseAgent):
             raise ValueError(f"not a domain: {target!r}")
         sig = _Signals(domain=domain)
         url = f"https://{domain}/"
-        deadline = time.monotonic() + READ_BUDGET_S
+        read_budget = scan_budget(self.ctx, READ_BUDGET_S, QUICK_READ_BUDGET_S)
+        deadline = time.monotonic() + read_budget
 
         # 1. Certificate logs: gambling-style names under the domain.
         await self.step(emit, f"Reading public certificate logs for {domain}", domain=domain)
@@ -359,7 +367,7 @@ class LocksmithAgent(BaseAgent):
             if missing:
                 await self.step(emit, f"Checking {len(missing)} subdomains that point at third-party hosts")
                 fetched, cut = await _gather_within(
-                    [_fetch_desktop(name) for name in missing], _left(deadline, READ_BUDGET_S)
+                    [_fetch_desktop(name) for name in missing], _left(deadline, read_budget)
                 )
                 if cut:
                     sig.unchecked.append(f"{cut} subdomain(s) for the takeover check (time limit)")
@@ -534,7 +542,7 @@ class LocksmithAgent(BaseAgent):
             async with sem:
                 try:
                     res = await asyncio.wait_for(
-                        http_tool.fetch_seen(url, timeout=CONTENT_SWEEP_TIMEOUT_S), 2 * CONTENT_SWEEP_TIMEOUT_S + 5
+                        http_tool.fetch_seen(url, timeout=self._content_timeout()), 2 * self._content_timeout() + 5
                     )
                 except Exception:  # noqa: BLE001 - an unreachable subdomain is not evidence either way
                     return None
@@ -553,7 +561,7 @@ class LocksmithAgent(BaseAgent):
             return _SubSpam(name, url, terms, len(blocks), diff_tool.outbound_domains(html, url)[:10], excerpt,
                             digest)
 
-        results, cut = await _gather_within([one(n) for n in names], _left(deadline, SUB_SWEEP_BUDGET_S))
+        results, cut = await _gather_within([one(n) for n in names], _left(deadline, scan_budget(self.ctx, SUB_SWEEP_BUDGET_S, QUICK_SUB_SWEEP_BUDGET_S)))
         if cut:
             sig.unchecked.append(f"{cut} of {len(names)} subdomain homepages (time limit)")
         # One finding per distinct page: cPanel hosts (mail., webmail., cpanel. ...) often serve the same
@@ -594,7 +602,7 @@ class LocksmithAgent(BaseAgent):
         if home is None:
             try:
                 home = await asyncio.wait_for(
-                    http_tool.fetch_seen(home_url, timeout=CONTENT_SWEEP_TIMEOUT_S), 2 * CONTENT_SWEEP_TIMEOUT_S + 5
+                    http_tool.fetch_seen(home_url, timeout=self._content_timeout()), 2 * self._content_timeout() + 5
                 )
             except Exception:  # noqa: BLE001 - no homepage: only the sitemap entries are left to follow
                 home = None
@@ -604,7 +612,8 @@ class LocksmithAgent(BaseAgent):
             home = FetchResult(url=home_url, final_url=home_url, status=0, html="", profile="googlebot")
         links = inner_links(home.html or "", home.final_url or home_url, domain)
         from_sitemap = await site_map
-        links = list(dict.fromkeys([*from_sitemap, *links]))[: MAX_PAGE_SWEEP + MAX_SITEMAP_PAGES]
+        links = list(dict.fromkeys([*from_sitemap, *links]))[: scan_budget(self.ctx, MAX_PAGE_SWEEP, QUICK_MAX_PAGE_SWEEP)
+                                                                 + scan_budget(self.ctx, MAX_SITEMAP_PAGES, QUICK_MAX_SITEMAP_PAGES)]
         if not links:
             return
         # A site that refused the fake Googlebot on its homepage refuses it everywhere: read the inner
@@ -616,13 +625,13 @@ class LocksmithAgent(BaseAgent):
 
         async def read(url: str):
             if blocked:
-                return await http_tool.fetch(url, profile="mobile_google", timeout=CONTENT_SWEEP_TIMEOUT_S)
-            return await http_tool.fetch_seen(url, timeout=CONTENT_SWEEP_TIMEOUT_S)
+                return await http_tool.fetch(url, profile="mobile_google", timeout=self._content_timeout())
+            return await http_tool.fetch_seen(url, timeout=self._content_timeout())
 
         async def one(url: str) -> _SubSpam | None:
             async with sem:
                 try:
-                    res = await asyncio.wait_for(read(url), 2 * CONTENT_SWEEP_TIMEOUT_S + 5)
+                    res = await asyncio.wait_for(read(url), 2 * self._content_timeout() + 5)
                 except Exception:  # noqa: BLE001 - an unreachable page is not evidence either way
                     return None
             html = res.html or ""
@@ -636,7 +645,7 @@ class LocksmithAgent(BaseAgent):
             return _SubSpam(urlsplit(url).path or "/", url, terms, len(blocks),
                             diff_tool.outbound_domains(html, url)[:10], excerpt)
 
-        results, cut = await _gather_within([one(u) for u in links], _left(deadline, PAGE_SWEEP_BUDGET_S))
+        results, cut = await _gather_within([one(u) for u in links], _left(deadline, scan_budget(self.ctx, PAGE_SWEEP_BUDGET_S, QUICK_PAGE_SWEEP_BUDGET_S)))
         if cut:
             note = f"{len(links) - cut} of {len(links)} inner pages read ({cut} not reached in the time budget)"
             # Most pages read: a stated coverage note. Most pages missed: not enough to call the site clean.
@@ -645,6 +654,9 @@ class LocksmithAgent(BaseAgent):
         if sig.page_spam:
             await self.step(emit, f"Found planted gambling text on {len(sig.page_spam)} page(s): "
                             + ", ".join(s.name for s in sig.page_spam[:5]))
+
+    def _content_timeout(self) -> float:
+        return float(scan_budget(self.ctx, CONTENT_SWEEP_TIMEOUT_S, QUICK_CONTENT_SWEEP_TIMEOUT_S))
 
     async def _sitemap_pages(self, domain: str, emit: Emitter, sig: _Signals) -> list[str]:
         """Page URLs from the site's own robots.txt and sitemaps (passive: only those public files are read).
@@ -656,7 +668,7 @@ class LocksmithAgent(BaseAgent):
             return []
         sig.spam_sitemaps = read.suspicious_sitemaps[:10]
         ranked = sorted(read.urls, key=lambda u: -sitemap_tool.path_score(u).score)
-        picked = ranked[:MAX_SITEMAP_PAGES]
+        picked = ranked[: scan_budget(self.ctx, MAX_SITEMAP_PAGES, QUICK_MAX_SITEMAP_PAGES)]
         odd = sum(1 for u in picked if sitemap_tool.path_score(u).score > 0)
         await self.step(
             emit,

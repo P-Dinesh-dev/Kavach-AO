@@ -43,11 +43,13 @@ def percentile(values: list[float], pct: float) -> float | None:
     return round(ordered[rank - 1], 2)
 
 
-def time_one_scan(client: httpx.Client, target: str, *, poll_s: float, timeout_s: float) -> dict[str, Any]:
+def time_one_scan(
+    client: httpx.Client, target: str, *, poll_s: float, timeout_s: float, mode: str = "quick"
+) -> dict[str, Any]:
     """Start one scan and wait for it. Returns the timing and outcome. Never prints the token."""
     started = time.monotonic()
-    record: dict[str, Any] = {"target": target, "scan_id": None, "status": "error", "level": None}
-    resp = client.post("/api/scans", json={"target": target})
+    record: dict[str, Any] = {"target": target, "mode": mode, "scan_id": None, "status": "error", "level": None}
+    resp = client.post("/api/scans", json={"target": target, "mode": mode})
     if resp.status_code != 200:
         record["error"] = f"POST /api/scans answered {resp.status_code}"
         record["seconds"] = round(time.monotonic() - started, 2)
@@ -113,6 +115,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--timeout", type=float, default=600.0, help="give up waiting on one scan after this")
     parser.add_argument("--poll", type=float, default=2.0, help="seconds between status checks")
+    parser.add_argument("--mode", choices=("quick", "deep"), default="quick",
+                        help="scan mode to time (the 2-minute requirement applies to quick)")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="JSON report path")
     args = parser.parse_args(argv)
 
@@ -133,7 +137,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             for target in targets:
                 print(f"scanning {target} ...", flush=True)
-                results.append(time_one_scan(client, target, poll_s=args.poll, timeout_s=args.timeout))
+                results.append(time_one_scan(client, target, poll_s=args.poll, timeout_s=args.timeout, mode=args.mode))
                 last = results[-1]
                 print(f"  {last['status']} in {last.get('seconds')} s", flush=True)
         except httpx.HTTPError as e:  # the message names the URL only, never the token

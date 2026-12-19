@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
 from agents.core import BaseAgent, Emitter, Finding
+from agents.core.base import scan_budget
 
 from .prompts import INDEXED_SYSTEM, indexed_user_prompt
 from .schemas import IndexedBatch
@@ -31,11 +32,14 @@ QUERY_GROUPS: tuple[tuple[str, list[str]], ...] = (
     ("Indian rummy, satta and APK terms", ["rummy", "satta", "matka", "teen patti", "aviator", "apk"]),
     ("casino or betting", ["casino", "betting"]),
 )
-MAX_PAGES = 12  # spam pages checked live and listed as evidence
+MAX_PAGES = 20  # spam pages checked live and listed as evidence
 OUTBOUND_PAGES = 3  # spam pages whose outbound links are followed
 SPAM_SCORE = 50  # rule fallback threshold
-PAGE_PHASE_BUDGET_S = 20.0  # each of the two live page phases (whole scan < 2 min)
-MAX_VERIFY = 12  # results the judge passed, opened to read their live text
+PAGE_PHASE_BUDGET_S = None  # Deep scan: no extra limit on the two live page phases
+QUICK_PAGE_PHASE_BUDGET_S = 20.0  # Quick scan (< 2 min)
+QUICK_MAX_PAGES = 12
+QUICK_MAX_VERIFY = 12
+MAX_VERIFY = 25  # results the judge passed, opened to read their live text
 _DOC_SUFFIX = re.compile(r"\.(?:pdf|docx?|xlsx?|pptx?|zip|rar|jpe?g|png|gif|apk|mp4)(?:\?|$)", re.I)
 JUDGE_CHAR_LIMIT = 6000
 TOKEN_FILE_RE = re.compile(r"google[0-9a-f]{16}\.html")
@@ -115,7 +119,7 @@ class LibrarianAgent(BaseAgent):
         ordered = sorted(results, key=lambda r: scores[r.url].score, reverse=True)
         flags = await self._classify(ordered, scores, emit)
         try:
-            prefetched = await asyncio.wait_for(self._verify_live(ordered, flags, emit, http, diff), PAGE_PHASE_BUDGET_S)
+            prefetched = await asyncio.wait_for(self._verify_live(ordered, flags, emit, http, diff), scan_budget(self.ctx, PAGE_PHASE_BUDGET_S, QUICK_PAGE_PHASE_BUDGET_S))
         except TimeoutError:
             await self.step(emit, "Live check of search results stopped at the scan time budget; using search evidence")
             prefetched = {}
@@ -123,8 +127,9 @@ class LibrarianAgent(BaseAgent):
         spam.sort(key=lambda r: flags[r.url][2] != "page")  # confirmed live text first
 
         try:
-            pages = await asyncio.wait_for(self._check_pages(spam[:MAX_PAGES], emit, http, prefetched),
-                                           PAGE_PHASE_BUDGET_S)
+            pages = await asyncio.wait_for(self._check_pages(spam[: scan_budget(self.ctx, MAX_PAGES, QUICK_MAX_PAGES)], emit, http,
+                                                             prefetched),
+                                           scan_budget(self.ctx, PAGE_PHASE_BUDGET_S, QUICK_PAGE_PHASE_BUDGET_S))
         except TimeoutError:
             await self.step(emit, "Page checks stopped at the scan time budget")
             pages = []
@@ -241,7 +246,7 @@ class LibrarianAgent(BaseAgent):
         self, ordered: list[SearchResult], flags: dict[str, Flag], emit: Emitter, http: Any, diff: Any
     ) -> dict[str, FetchResult | None]:
         """Open results the judge passed; planted gambling text in the live page makes them spam."""
-        todo = [r for r in ordered if not flags[r.url][0] and not _DOC_SUFFIX.search(r.url)][:MAX_VERIFY]
+        todo = [r for r in ordered if not flags[r.url][0] and not _DOC_SUFFIX.search(r.url)][: scan_budget(self.ctx, MAX_VERIFY, QUICK_MAX_VERIFY)]
         if not todo:
             return {}
         await self.step(emit, f"Opening {len(todo)} more results to read their live text")

@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import logging
 import re
@@ -84,6 +85,10 @@ def _pii_summary(counts: dict[str, int]) -> str:
     total = sum(counts.values())
     noun = "detail" if total == 1 else "details"
     return f"Masked {total} personal {noun} before sending to the model ({', '.join(parts)})"
+
+
+# Per-run AI-judge timeout. Quick scans set it short; everything else uses settings.llm_judge_timeout_s.
+JUDGE_TIMEOUT_S: contextvars.ContextVar[float | None] = contextvars.ContextVar("judge_timeout_s", default=None)
 
 
 class LLM:
@@ -295,9 +300,10 @@ class LLM:
 
         try:
             # Every caller falls back to its rules on LLMError, so a slow model never stalls a scan.
-            return await asyncio.wait_for(ask(), self.s.llm_judge_timeout_s)
+            limit = JUDGE_TIMEOUT_S.get() or self.s.llm_judge_timeout_s
+            return await asyncio.wait_for(ask(), limit)
         except TimeoutError as e:
-            raise LLMError(f"{schema.__name__}: no answer within {self.s.llm_judge_timeout_s:.0f} s") from e
+            raise LLMError(f"{schema.__name__}: no answer within {limit:.0f} s") from e
 
     async def stream(
         self, system: str, user: str, *, tier: Tier = "strong", purpose: str = "", emit: Emitter | None = None

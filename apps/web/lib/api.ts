@@ -230,8 +230,11 @@ export function describeApiError(err: unknown, t: TFunction): string {
 
 // ---- Scans and hunts -------------------------------------------------------
 
-export function startScan(target: string): Promise<{ scan_id: string }> {
-  return request("/api/scans", { method: "POST", body: JSON.stringify({ target }) });
+export type ScanMode = "deep" | "quick";
+
+/** Deep (default): every check, full time limits. Quick: under 2 minutes, fewer pages. */
+export function startScan(target: string, mode: ScanMode = "deep"): Promise<{ scan_id: string }> {
+  return request("/api/scans", { method: "POST", body: JSON.stringify({ target, mode }) });
 }
 
 export function startHunt(opts: { seeds?: string[]; max_queries?: number }): Promise<{ scan_id: string }> {

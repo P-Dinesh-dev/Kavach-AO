@@ -33,7 +33,7 @@ from langgraph.graph import END, START, StateGraph
 from agents.core import AgentContext, Emitter, Finding, Verdict, run_with_limits
 from agents.core.context import scan_scope
 from agents.core.events import Sink
-from agents.core.llm import LLM
+from agents.core.llm import JUDGE_TIMEOUT_S, LLM
 from agents.core.memory import AgentMemory, NullMemory, open_memory
 from agents.core.settings import Settings, get_settings
 
@@ -139,6 +139,16 @@ class _Run:
     registry: Registry
     follow_up: FollowUp | None = None  # hunts: called with new confirmed hosts to queue full scans
     started: float = field(default_factory=time.monotonic)  # for the scan's total time budget
+
+    @property
+    def quick(self) -> bool:
+        return self.ctx.extra.get("scan_mode") == "quick"
+
+    def checker_limit(self) -> float | None:
+        return self.settings.scan_checker_limit_s if self.quick else None
+
+    def tail_limit(self, cap: float, floor: float) -> float | None:
+        return self.left_s(cap, floor) if self.quick else None
 
     def left_s(self, cap: float, floor: float) -> float:
         """Time a late phase may use: its cap, cut to what is left of the scan's total budget (never below floor)."""
@@ -407,19 +417,19 @@ def build_scan_graph(run: _Run) -> Any:
 
     async def chameleon(state: ScanState) -> dict[str, Any]:
         found = await _run_agent(run, "chameleon", arg=state["url"], url=state["url"], emit=emit,
-                                  limit_s=run.settings.scan_checker_limit_s)
+                                  limit_s=run.checker_limit())
         await _persist(run, found, emit)
         return {"findings": found}
 
     async def librarian(state: ScanState) -> dict[str, Any]:
         found = await _run_agent(run, "librarian", arg=state["domain"], url=state["domain"], emit=emit,
-                                  limit_s=run.settings.scan_checker_limit_s)
+                                  limit_s=run.checker_limit())
         await _persist(run, found, emit)
         return {"findings": found}
 
     async def locksmith(state: ScanState) -> dict[str, Any]:
         found = await _run_agent(run, "locksmith", arg=state["domain"], url=state["domain"], emit=emit,
-                                  limit_s=run.settings.scan_checker_limit_s)
+                                  limit_s=run.checker_limit())
         await _persist(run, found, emit)
         return {"findings": found}
 
@@ -428,7 +438,7 @@ def build_scan_graph(run: _Run) -> Any:
             await emit.step("Victim Simulator skipped: no live desktop")
             return {}
         found = await _run_agent(run, "victim_sim", arg=state["url"], url=state["url"], emit=emit,
-                                  limit_s=run.settings.scan_checker_limit_s)
+                                  limit_s=run.checker_limit())
         await _persist(run, found, emit)
         return {"findings": found}
 
@@ -457,7 +467,7 @@ def build_scan_graph(run: _Run) -> Any:
             default=str,
         )
         found = await _run_agent(run, "pathfinder", arg=payload, url=state["domain"], emit=emit,
-                                  limit_s=run.left_s(run.settings.scan_pathfinder_limit_s, 8))
+                                  limit_s=run.tail_limit(run.settings.scan_pathfinder_limit_s, 8))
         await _persist(run, found, emit)
         return {"findings": found}
 
@@ -472,7 +482,7 @@ def build_scan_graph(run: _Run) -> Any:
             default=str,
         )
         found = await _run_agent(run, "translator", arg=payload, url=state["domain"], emit=emit,
-                                  limit_s=run.left_s(run.settings.scan_translator_limit_s, 22))
+                                  limit_s=run.tail_limit(run.settings.scan_translator_limit_s, 22))
         await _persist(run, found, emit)
         return {"findings": found}
 
@@ -768,10 +778,17 @@ async def run_scan(
     ctx: AgentContext,
     scan_id: str | None = None,
     registry: Registry | None = None,
+    mode: str = "deep",
 ) -> str:
-    """Scan one URL or domain end to end. Returns the scan id. Never raises for agent failures."""
+    """Scan one URL or domain end to end. Returns the scan id. Never raises for agent failures.
+
+    mode "deep" (default) runs every check with the full time limits. mode "quick" finishes in under 2 minutes:
+    shorter per-agent budgets and fewer pages, with every shortcut stated in the findings."""
     url, domain = normalize_target(target)
     sid = scan_id or await create_scan_row(store, target=target, domain=domain, kind="scan")
+    quick = mode == "quick"
+    ctx = replace(ctx, extra={**ctx.extra, "scan_mode": "quick" if quick else "deep"})  # per scan, never shared
+    JUDGE_TIMEOUT_S.set(ctx.settings.quick_llm_judge_timeout_s if quick else None)
     run = await _make_run(sid, store, sinks, ctx, registry)
     graph = build_scan_graph(run)
     state: ScanState = {"target": target, "url": url, "domain": domain, "scan_id": sid, "findings": []}

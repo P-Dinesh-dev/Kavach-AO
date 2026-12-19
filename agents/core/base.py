@@ -27,6 +27,16 @@ class Agent(Protocol):
     async def scan(self, target: str, emit: Emitter) -> list[Finding]: ...
 
 
+def quick_scan(ctx: AgentContext | None) -> bool:
+    """True when this run is a Quick scan (2-minute budgets). Deep scans, the default, keep every check."""
+    return bool(ctx is not None and ctx.extra.get("scan_mode") == "quick")
+
+
+def scan_budget(ctx: AgentContext | None, deep: Any, quick: Any) -> Any:
+    """The deep (full-quality) value, or the quick one in a Quick scan."""
+    return quick if quick_scan(ctx) else deep
+
+
 @dataclass
 class AgentContext:
     """Everything an agent may use. Built once by the orchestrator and shared."""
