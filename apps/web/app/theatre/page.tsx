@@ -21,7 +21,9 @@ export default function TheatrePage() {
         const scans = await listScans();
         if (!alive) return;
         const latest = (s: { started: string | null }) => (s.started ? Date.parse(s.started) : 0);
-        const sorted = [...scans].sort((a, b) => latest(b) - latest(a));
+        // Root-cause traces run the Pathfinder alone: the theatre opens the latest run with the full crew.
+        const crew = scans.filter((s) => s.kind !== "rootcause");
+        const sorted = [...(crew.length ? crew : scans)].sort((a, b) => latest(b) - latest(a));
         const pick = sorted.find((s) => s.status === "running") ?? sorted[0];
         if (pick) {
           router.replace(`/scan/${encodeURIComponent(pick.id)}`);

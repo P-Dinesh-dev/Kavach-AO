@@ -326,6 +326,12 @@ def _scheduler_enabled(deps: AppDeps) -> bool:
     return os.environ.get("KAVACH_SCHEDULER") == "1"
 
 
+def _is_lab_host(host: str) -> bool:
+    h = host.split(":")[0].strip("[]").lower()
+    return (not h or h == "localhost" or h.endswith((".test", ".localhost", ".local"))
+            or all(part.isdigit() for part in h.split(".")))
+
+
 def create_app(deps: AppDeps | None = None) -> FastAPI:
     deps = deps or AppDeps()
     build_settings = deps.settings if deps.settings is not None else get_settings()
@@ -701,6 +707,8 @@ def create_app(deps: AppDeps | None = None) -> FastAPI:
             red = [str(w.get("domain")) for w in await st.store.list_watchlist() if w.get("still_compromised")]
             red += [str(r["domain"]) for r in await st.store.scan_rows() if r.get("level") == "red"]
             hosts = [h.lower().removeprefix("www.") for h in red if h and "." in h]
+        # Lab and local targets (127.0.0.1, *.test) are never real sites: they would only sit in the list as runs.
+        hosts = [h for h in hosts if not _is_lab_host(h)]
         hosts = list(dict.fromkeys(hosts))
         if not body.redo:
             done = {str((r.get("data") or {}).get("site")) for r in await st.store.root_causes(1000)}
