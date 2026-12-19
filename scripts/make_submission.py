@@ -126,7 +126,7 @@ GIT_LEAVE_OUT = ("logs", "FETCH_HEAD", "ORIG_HEAD", "COMMIT_EDITMSG", "gk", "hoo
 
 
 def sanitized_git_config(root: Path) -> Path:
-    """A copy of .git/config without [remote ...] sections (their URL names the account) and without
+    """A copy of .git/config without [remote], [user] and [credential] sections (they name the account) and without
     per-branch remote tracking. The full commit history is unaffected."""
     lines = (root / ".git" / "config").read_text(encoding="utf-8", errors="replace").splitlines()
     out: list[str] = []
@@ -134,7 +134,7 @@ def sanitized_git_config(root: Path) -> Path:
     for line in lines:
         stripped = line.strip()
         if stripped.startswith("["):
-            skip = stripped.startswith("[remote ")
+            skip = stripped.startswith(("[remote ", "[user]", "[credential", "[gui]"))
         if skip or stripped.startswith(("remote =", "merge =", "vscode-merge-base")):
             continue
         out.append(line)
@@ -261,7 +261,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.docs_pdf:
         out_dir.mkdir(parents=True, exist_ok=True)
         pdf_dest = out_dir / f"{TEAM_CODE}_docs.pdf"
-        shutil.copyfile(args.docs_pdf, pdf_dest)
+        if Path(args.docs_pdf).resolve() != pdf_dest.resolve():  # already in place: nothing to copy
+            shutil.copyfile(args.docs_pdf, pdf_dest)
         pdf_note = f"\nDocs PDF: {pdf_dest} ({human(pdf_dest.stat().st_size)})"
     dest = out_dir / f"{TEAM_CODE}_code.zip"
     count = build_zip(dest, files, gitf)
