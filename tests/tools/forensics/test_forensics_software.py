@@ -46,6 +46,7 @@ NVD_WP = {
             "cve": {
                 "id": "CVE-2019-0001",
                 "published": "2019-02-01T10:00:00.000",
+                "configurations": [{"nodes": [{"cpeMatch": [{"vulnerable": True, "criteria": "cpe:2.3:a:wordpress:wordpress:*:*:*:*:*:*:*:*", "versionEndExcluding": "5.0.1"}]}]}],
                 "descriptions": [
                     {"lang": "es", "value": "Descripcion en espanol"},
                     {"lang": "en", "value": "WordPress before 5.0.1 allows remote code execution."},
@@ -57,6 +58,7 @@ NVD_WP = {
             "cve": {
                 "id": "CVE-2020-0002",
                 "published": "2020-05-05T00:00:00.000",
+                "configurations": [{"nodes": [{"cpeMatch": [{"vulnerable": True, "criteria": "cpe:2.3:a:wordpress:wordpress:*:*:*:*:*:*:*:*", "versionStartIncluding": "5.0", "versionEndIncluding": "5.0"}]}]}],
                 "descriptions": [{"lang": "en", "value": "Cross-site scripting in WordPress 5.0 core."}],
                 "metrics": {"cvssMetricV2": [{"cvssData": {"baseScore": 4.3}, "baseSeverity": "MEDIUM"}]},
             }
@@ -353,6 +355,7 @@ async def test_known_cves_long_summary_is_capped_at_220_characters():
         "cve": {
             "id": "CVE-2021-9999",
             "published": "2021-01-01T00:00:00.000",
+            "configurations": [{"nodes": [{"cpeMatch": [{"vulnerable": True, "criteria": "cpe:2.3:a:apache:http_server:*:*:*:*:*:*:*:*", "versionEndExcluding": "2.4.30"}]}]}],
             "descriptions": [{"lang": "en", "value": "Long text. " * 60}],
             "metrics": {},
         }
@@ -440,7 +443,9 @@ async def test_assess_end_to_end_with_mocked_apis_and_lookup_cap():
     assert by_name["php"].eol is not None and by_name["php"].eol.eol is True
     assert by_name["apache"].eol is not None and by_name["apache"].eol.eol is False
     assert by_name["wordpress"].eol is not None and by_name["wordpress"].eol.cycle == "5.0"
-    assert by_name["wordpress"].max_cvss == 9.8
+    # WordPress 5.0.3: CVE-2019-0001 only affects versions before 5.0.1 and CVE-2020-0002 only 5.0, so neither
+    # applies; NVD's loose CPE match returned them, and the range check correctly drops them.
+    assert by_name["wordpress"].max_cvss is None
     # The page runs revslider 4.6: "before 4.6" does not cover it, so only the unconfirmed CVE remains.
     assert [c.id for c in by_name["revslider"].cves] == ["CVE-2018-2222"]
     assert by_name["revslider"].max_cvss == 5.0
@@ -474,3 +479,18 @@ async def test_assess_without_versions_makes_no_requests():
     with respx.mock(assert_all_mocked=True, assert_all_called=False):
         report = await assess("https://example.gov.in/", "<html></html>", {})
     assert report.components == [] and report.exposures == [] and report.errors == []
+
+
+def test_in_configured_range_uses_nvds_own_version_bounds():
+    from tools.forensics.software import in_configured_range
+
+    def item(**rng):
+        crit = "cpe:2.3:a:jquery:jquery:*:*:*:*:*:*:*:*"
+        return {"cve": {"configurations": [{"nodes": [{"cpeMatch": [{"vulnerable": True, "criteria": crit, **rng}]}]}]}}
+
+    # CVE-2014-6071-style range (1.x only) must not match jQuery 3.6.0 (the Dec 2026 false alarm).
+    assert in_configured_range(item(versionStartIncluding="1.4.2", versionEndIncluding="1.11.1"),
+                               "jquery", "jquery", "3.6.0") is False
+    assert in_configured_range(item(versionEndExcluding="3.5.0"), "jquery", "jquery", "3.4.1") is True
+    assert in_configured_range(item(), "jquery", "jquery", "3.6.0") is False  # unbounded "*" is too vague
+    assert in_configured_range({"cve": {}}, "jquery", "jquery", "3.6.0") is None

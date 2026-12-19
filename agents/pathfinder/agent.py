@@ -45,6 +45,14 @@ def _payload(raw: str) -> dict[str, Any]:
     return data
 
 
+def _lab_host(host: str) -> bool:
+    """Local and lab targets (127.0.0.1, localhost, *.test, bare IPs) are never real sites to trace."""
+    h = host.split(":")[0].strip("[]").lower()
+    if not h or "." not in h or h in ("localhost",) or h.endswith((".test", ".localhost", ".local", ".internal")):
+        return True
+    return all(part.isdigit() for part in h.split(".")) or ":" in host.strip("[]") and host.count(":") > 1
+
+
 def shared_with_peers(site: str, keys: dict[str, list[str]], peers: list[dict[str, Any]]) -> dict[str, list[str]]:
     """'ip:1.2.3.4' -> [this site, other sites with the same IP], for ip, vendor, campaign and destination keys."""
     out: dict[str, list[str]] = {}
@@ -71,6 +79,10 @@ class PathfinderAgent(BaseAgent):
         history = [h for h in payload.get("history") or [] if isinstance(h, dict)]
         peers = [p for p in payload.get("peers") or [] if isinstance(p, dict)]
 
+        if _lab_host(site):
+            await self.step(emit, f"{site} is a lab or local test target, not a real site: nothing to trace")
+            return [Finding(agent=self.name, kind="clean", severity=0, url=site or None,
+                            summary=f"{site} is a lab target; root causes are only traced for real sites.")]
         confirmed = [f for f in findings if f.get("kind") in CONFIRMED_KINDS | {"indexed_spam", "dangling_subdomain"}]
         await self.step(emit, f"Reading what the other agents found: {len(findings)} findings, {len(confirmed)} of them "
                               "showing spam")
@@ -156,7 +168,12 @@ class PathfinderAgent(BaseAgent):
         async def when() -> None:
             await self.step(emit, "Tracing how long the spam has been live (Wayback Machine, certificate logs)")
             spam_hosts = [h for h in hosts if h != site]
-            tl = await timeline.history(site, urls, spam_hosts, index_pages)
+            # Only addresses that are themselves spam can date the hack: a real page that later had spam
+            # injected was archived long before the hack (aliah.ac.in, Dec 2026: a false "1024 days").
+            from tools import scoring
+
+            spam_named = [u for u in urls if scoring.url_score(u).terms]
+            tl = await timeline.history(site, spam_named, spam_hosts, index_pages)
             facts["timeline"] = tl.model_dump(mode="json")
             if tl.first_seen:
                 await self.step(emit, f"First seen {tl.first_seen}: live for at least {tl.days_hidden} days")

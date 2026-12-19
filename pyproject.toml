@@ -24,6 +24,8 @@ dependencies = [
   "imagehash>=4.3",
   "numpy>=2.1",
   "scikit-learn>=1.5",
+  "bcrypt>=4.2",
+  "reportlab>=4.2",
   "jinja2>=3.1",
 ]
 
@@ -31,7 +33,7 @@ dependencies = [
 pdf = ["weasyprint>=63"]
 
 [dependency-groups]
-dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.7", "mypy>=1.13", "respx>=0.21"]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.7", "mypy>=1.13", "respx>=0.21", "pytest-cov>=6.0"]
 
 [project.scripts]
 kavach = "apps.api.kavach_api.cli:main"

@@ -478,6 +478,53 @@ def _parse_cve(item: object) -> tuple[str, float | None, str | None, str | None,
     return cve_id, cvss, severity, published if isinstance(published, str) else None, description
 
 
+def in_configured_range(item: object, vendor: str, product: str, version: str) -> bool | None:
+    """Whether NVD's own affected-version data for this CVE includes `version`.
+
+    True when a vulnerable cpeMatch for vendor:product names the exact version or a range containing it,
+    False when matches exist but none contains it, None when the entry carries no usable range data.
+    NVD's virtualMatchString alone is too loose (Dec 2026: jQuery 3.6.0 came back with CVEs for 1.x)."""
+    if not isinstance(item, dict):
+        return None
+    body = item.get("cve", item)
+    configs = body.get("configurations") if isinstance(body, dict) else None
+    if not isinstance(configs, list):
+        return None
+    prefix = f"cpe:2.3:a:{vendor}:{product}:"
+    seen_any = False
+    for conf in configs:
+        for node in (conf.get("nodes") or []) if isinstance(conf, dict) else []:
+            for m in (node.get("cpeMatch") or []) if isinstance(node, dict) else []:
+                if not isinstance(m, dict) or not m.get("vulnerable"):
+                    continue
+                crit = str(m.get("criteria") or "")
+                if not crit.startswith(prefix):
+                    continue
+                seen_any = True
+                exact = crit[len(prefix):].split(":")[0]
+                lo_inc, lo_exc = m.get("versionStartIncluding"), m.get("versionStartExcluding")
+                hi_inc, hi_exc = m.get("versionEndIncluding"), m.get("versionEndExcluding")
+                if exact not in ("*", "-", ""):
+                    if not (lo_inc or lo_exc or hi_inc or hi_exc):
+                        if _vcmp(exact, version) == 0:
+                            return True
+                        continue
+                if not (lo_inc or lo_exc or hi_inc or hi_exc):
+                    continue  # "every version" with no bounds: too vague to confirm
+                ok = True
+                if lo_inc and _vcmp(version, str(lo_inc)) < 0:
+                    ok = False
+                if lo_exc and _vcmp(version, str(lo_exc)) <= 0:
+                    ok = False
+                if hi_inc and _vcmp(version, str(hi_inc)) > 0:
+                    ok = False
+                if hi_exc and _vcmp(version, str(hi_exc)) >= 0:
+                    ok = False
+                if ok:
+                    return True
+    return False if seen_any else None
+
+
 async def _known_cves_checked(
     kind: str, name: str, version: str, limit: int = DEFAULT_LIMIT
 ) -> tuple[list[Cve], str | None]:
@@ -526,6 +573,11 @@ async def _known_cves_checked(
             continue
         cve_id, cvss, severity, published, description = parsed
         suffix = ""
+        if not keyword:
+            vendor, product = CPE_PRODUCTS[slug]
+            ranged = in_configured_range(item, vendor, product, version)
+            if ranged is False or (ranged is None and affects(description, version) is not True):
+                continue  # only CVEs whose own data confirms this exact version is affected
         if keyword:
             if not _mentions(description, slug):
                 continue

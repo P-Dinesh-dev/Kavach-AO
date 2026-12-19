@@ -288,6 +288,10 @@ def rank_entry(
     for exp in (software or {}).get("exposures") or []:
         comp = exp.get("component") or {}
         name, ver, kind = comp.get("name"), comp.get("version"), comp.get("kind")
+        if kind == "library":
+            # Browser-side libraries (jQuery and the like) run in the visitor's browser: their flaws are XSS,
+            # which cannot give an attacker write access to the server, so they are never the way in.
+            continue
         cves = exp.get("cves") or []
         eol = exp.get("eol") or {}
         top = sorted(cves, key=lambda c: -(c.get("cvss") or 0))[:3]

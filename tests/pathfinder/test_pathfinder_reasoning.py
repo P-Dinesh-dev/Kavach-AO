@@ -105,3 +105,12 @@ def test_no_evidence_means_no_invented_cause():
 def test_reinfection_is_flagged_from_history():
     rc = analyse(SITE, [CLOAK], history=[{"level": "red"}, {"level": "green"}, {"level": "red"}])
     assert "reinfected" in rc.flags
+
+
+def test_a_browser_library_is_never_the_way_in():
+    software = {"components": [{"kind": "library", "name": "jquery", "version": "3.6.0", "evidence": "asset"}],
+                "exposures": [{"component": {"kind": "library", "name": "jquery", "version": "3.6.0", "evidence": "x"},
+                               "eol": None, "max_cvss": 9.0,
+                               "cves": [{"id": "CVE-2014-6071", "cvss": 9.0, "summary": "xss"}]}]}
+    rc = analyse(SITE, [CLOAK], software=software)
+    assert not any("jquery" in c.vector.lower() for c in rc.entry)

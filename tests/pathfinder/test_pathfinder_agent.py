@@ -63,3 +63,10 @@ async def test_agent_on_a_clean_site_traces_nothing(fake_tools):
     agent = pf.PathfinderAgent(AgentContext(settings=Settings()))
     found = await agent.scan(json.dumps({"target": "clean.gov.in", "findings": []}), null_emitter())
     assert found[0].kind == "clean"
+
+
+async def test_lab_targets_are_not_traced(fake_tools):
+    agent = pf.PathfinderAgent(AgentContext(settings=Settings()))
+    found = await agent.scan(json.dumps({"target": "127.0.0.1", "findings": [CLOAK]}), null_emitter())
+    assert found[0].kind == "clean" and "lab target" in found[0].summary
+    assert pf._lab_host("lab.kavach.test") and not pf._lab_host("ciet.ncert.gov.in")
