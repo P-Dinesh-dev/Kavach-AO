@@ -11,6 +11,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -24,6 +25,27 @@ from .prompts import CHAMELEON_SYSTEM, memory_block, verdict_user_prompt
 from .schemas import CloakingVerdict
 
 log = logging.getLogger("kavach.chameleon")
+
+BROWSER_PASS_BUDGET_S = 45.0  # all three live desktop views together (whole scan < 2 min)
+
+_CLF: Any = None
+
+
+def _classifier() -> Any:
+    """The trained spam classifier, loaded once. None when no model file is installed (tests, fresh setups)."""
+    global _CLF
+    if _CLF is None:
+        try:
+            from agents.classifier.predict import SpamClassifier
+
+            clf = SpamClassifier()
+            if not clf.load():
+                return None
+            _CLF = clf
+        except Exception as e:  # noqa: BLE001 - advisory only
+            log.warning("spam classifier unavailable (%s)", type(e).__name__)
+            return None
+    return _CLF
 
 # Similarity needed to mention a past spam page in the AI prompt. Measured on 14 Dec: pages from the same spam
 # network (rs9 casino, ltyx44) score 0.60-0.70 against each other by title and spam words, so 0.78 found nothing.
@@ -401,7 +423,45 @@ class ChameleonAgent(BaseAgent):
         for f in findings:
             if f.kind in DIFF_KINDS and diffs:
                 f.data["diffs"] = diffs  # what Googlebot and Mobile-Google show that the desktop view does not
+        scores = await self._classify(results, diff, emit)
+        if scores:
+            for f in findings:
+                f.data["classifier"] = scores  # the trained EN/HI/TE model's view of each visitor's page
         return findings
+
+    async def _classify(self, results: dict[str, Any], diff: Any, emit: Emitter) -> dict[str, Any]:
+        """Score each view's visible text with the trained spam classifier (R2). A second, measured opinion
+        next to the rules and the AI judge; it never changes the verdict. {} when no model is installed."""
+        clf = _classifier()
+        if clf is None:
+            return {}
+        out: dict[str, Any] = {}
+        for profile in PROFILE_ORDER:
+            r = results.get(profile)
+            html = getattr(r, "html", "") or ""
+            if not html:
+                continue
+            try:
+                text = diff.visible_text(html)
+                pred = await asyncio.to_thread(clf.predict, text[:20000])
+            except Exception as e:  # noqa: BLE001 - the classifier is advisory
+                log.warning("classifier failed on %s view (%s)", profile, type(e).__name__)
+                continue
+            if pred:
+                out[profile] = {
+                    "p_spam": round(float(pred["p_spam"]), 3),
+                    "label": pred["label"],
+                    "lang": pred.get("lang"),
+                    "top_terms": [t for t, _ in (pred.get("top_terms") or [])][:5],
+                }
+        if out:
+            gb = out.get("googlebot") or next(iter(out.values()))
+            await self.step(
+                emit,
+                f"Classifier ({gb.get('lang') or '?'}): Googlebot view p(spam)={gb['p_spam']:.2f}, "
+                + ", ".join(f"{LABELS[p]} {v['p_spam']:.2f}" for p, v in out.items() if p != "googlebot"),
+            )
+        return out
 
     async def _soft404(self, host: str, emit: Emitter) -> Any:
         from tools import soft404
@@ -435,15 +495,24 @@ class ChameleonAgent(BaseAgent):
         if not live or browser is None:
             await self.step(emit, "Live desktop offline: using plain HTTP only")
             return
+        deadline = time.monotonic() + BROWSER_PASS_BUDGET_S
         for profile in PROFILE_ORDER:
             label = LABELS[profile]
+            left = deadline - time.monotonic()
+            if left < 5:
+                await self.step(emit, f"{label} live view skipped (scan time budget); keeping the HTTP result")
+                continue
             await self.step(emit, f"Opening the page as {label} in a live desktop")
-            try:
+
+            async def visit(profile: str = profile) -> None:
                 async with browser.session("chameleon", emit, cast(Profile, profile)) as session:
                     hops = await session.goto(url)
                     views[profile].browser_hops = [h.url for h in hops]
                     await session.scroll(240)
                     views[profile].screenshot = await session.screenshot(f"chameleon-{profile}")
+
+            try:
+                await asyncio.wait_for(visit(), left)
             except Exception as e:  # keep the HTTP result for this view
                 await self.step(emit, f"{label} live view failed ({type(e).__name__}); keeping the HTTP result")
 

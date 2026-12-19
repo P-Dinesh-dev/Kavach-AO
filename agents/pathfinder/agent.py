@@ -26,7 +26,7 @@ from agents.core import BaseAgent, Emitter, Finding
 
 from .reasoning import CONFIRMED_KINDS, RootCause, analyse, hacked_hosts, spam_urls
 
-FORENSIC_BUDGET_S = 70.0  # all outside lookups together; the agent's own time limit is enforced by the orchestrator
+FORENSIC_BUDGET_S = 15.0  # all outside lookups together; the agent's own time limit is enforced by the orchestrator
 NARRATIVE_SYSTEM = (
     "You explain to the administrator of an Indian government or college website, in plain English, how their site "
     "was most likely hacked and why it stayed hacked. Use ONLY the facts given. Never invent CVE numbers, dates, "

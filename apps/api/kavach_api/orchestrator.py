@@ -153,7 +153,7 @@ def _retry(agent: str, url: str | None, summary: str) -> Finding:
 
 
 async def _run_agent(
-    run: _Run, name: str, *, arg: str, url: str | None, emit: Emitter
+    run: _Run, name: str, *, arg: str, url: str | None, emit: Emitter, limit_s: float | None = None
 ) -> list[Finding]:
     """Run one named agent under its time limit. Never raises."""
     child = emit.child(name)
@@ -168,7 +168,7 @@ async def _run_agent(
         await child.error(f"could not start ({type(e).__name__})")
         await child.status("failed", type(e).__name__)
         return [_retry(name, url, f"{name} could not start ({type(e).__name__}); retry later.")]
-    findings = await run_with_limits(agent, arg, child, run.settings.agent_time_limit_s)
+    findings = await run_with_limits(agent, arg, child, limit_s or run.settings.agent_time_limit_s)
     for f in findings:
         if f.url == arg:  # keep the record pointing at the page, not at a JSON payload
             f.url = url
@@ -399,17 +399,20 @@ def build_scan_graph(run: _Run) -> Any:
         return {"url": url, "domain": domain}
 
     async def chameleon(state: ScanState) -> dict[str, Any]:
-        found = await _run_agent(run, "chameleon", arg=state["url"], url=state["url"], emit=emit)
+        found = await _run_agent(run, "chameleon", arg=state["url"], url=state["url"], emit=emit,
+                                  limit_s=run.settings.scan_checker_limit_s)
         await _persist(run, found, emit)
         return {"findings": found}
 
     async def librarian(state: ScanState) -> dict[str, Any]:
-        found = await _run_agent(run, "librarian", arg=state["domain"], url=state["domain"], emit=emit)
+        found = await _run_agent(run, "librarian", arg=state["domain"], url=state["domain"], emit=emit,
+                                  limit_s=run.settings.scan_checker_limit_s)
         await _persist(run, found, emit)
         return {"findings": found}
 
     async def locksmith(state: ScanState) -> dict[str, Any]:
-        found = await _run_agent(run, "locksmith", arg=state["domain"], url=state["domain"], emit=emit)
+        found = await _run_agent(run, "locksmith", arg=state["domain"], url=state["domain"], emit=emit,
+                                  limit_s=run.settings.scan_checker_limit_s)
         await _persist(run, found, emit)
         return {"findings": found}
 
@@ -417,7 +420,8 @@ def build_scan_graph(run: _Run) -> Any:
         if run.ctx.browser is None:  # the phone visit needs a live desktop
             await emit.step("Victim Simulator skipped: no live desktop")
             return {}
-        found = await _run_agent(run, "victim_sim", arg=state["url"], url=state["url"], emit=emit)
+        found = await _run_agent(run, "victim_sim", arg=state["url"], url=state["url"], emit=emit,
+                                  limit_s=run.settings.scan_checker_limit_s)
         await _persist(run, found, emit)
         return {"findings": found}
 
@@ -445,7 +449,8 @@ def build_scan_graph(run: _Run) -> Any:
             ensure_ascii=False,
             default=str,
         )
-        found = await _run_agent(run, "pathfinder", arg=payload, url=state["domain"], emit=emit)
+        found = await _run_agent(run, "pathfinder", arg=payload, url=state["domain"], emit=emit,
+                                  limit_s=run.settings.scan_pathfinder_limit_s)
         await _persist(run, found, emit)
         return {"findings": found}
 
@@ -459,7 +464,8 @@ def build_scan_graph(run: _Run) -> Any:
             ensure_ascii=False,
             default=str,
         )
-        found = await _run_agent(run, "translator", arg=payload, url=state["domain"], emit=emit)
+        found = await _run_agent(run, "translator", arg=payload, url=state["domain"], emit=emit,
+                                  limit_s=run.settings.scan_translator_limit_s)
         await _persist(run, found, emit)
         return {"findings": found}
 

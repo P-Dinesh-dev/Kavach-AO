@@ -515,10 +515,19 @@ def create_app(deps: AppDeps | None = None) -> FastAPI:
     async def start_scan(body: ScanIn, request: Request) -> dict[str, str]:
         target = body.target.strip()
         try:
-            _, domain = normalize_target(target)
+            url, domain = normalize_target(target)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
         st = app.state
+        # SSRF guard: a public-looking name that resolves to a private or internal address is refused
+        # (lab mode, for the local cloaking test site, is the only exception).
+        if not st.settings.allow_lab_targets:
+            from tools.http import _resolves_private
+
+            if await _resolves_private(url):
+                await audit_action(request, "start_scan_refused", target=domain, status=400,
+                                   detail={"reason": "private address"})
+                raise HTTPException(status_code=400, detail="target resolves to a private or internal address")
         scan_id = await create_scan_row(st.store, target=target, domain=domain, kind="scan")
         await audit_action(request, "start_scan", target=domain, detail={"scan_id": scan_id})
         st.broadcaster.open(scan_id)

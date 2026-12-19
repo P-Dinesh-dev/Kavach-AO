@@ -369,3 +369,39 @@ async def test_site_refusing_every_view_is_retry_later_not_clean(monkeypatch):
     assert f.kind == "retry_later" and f.severity == 0
     assert "refused every visitor view" in f.summary and "HTTP 403" in f.summary
     assert len(f.data["blocked_views"]) == 3
+
+
+async def test_every_view_is_scored_by_the_trained_classifier(monkeypatch):
+    import agents.chameleon.agent as cham
+
+    class StubClassifier:
+        def predict(self, text: str):
+            spam = "gacor" in text.lower()
+            return {"p_spam": 0.97 if spam else 0.02, "label": "spam" if spam else "clean", "lang": "en",
+                    "top_terms": [("gacor", 1.2)] if spam else []}
+
+    monkeypatch.setattr(cham, "_classifier", lambda: StubClassifier())
+    soft404(monkeypatch)
+    views_from(monkeypatch, {
+        "desktop": page("desktop", ORIGIN, CLEAN_HTML),
+        "googlebot": page("googlebot", ORIGIN, SPAM_HTML),
+        "mobile_google": page("mobile_google", ORIGIN, CLEAN_HTML),
+    })
+    llm = llm_answer(is_compromised=True, kind="cloaking", confidence=0.9, explanation="spam for crawler",
+                     key_evidence=["gacor"])
+    findings, _ = await run(make_agent(llm), ORIGIN)
+    scores = one(findings).data["classifier"]
+    assert scores["googlebot"]["label"] == "spam" and scores["googlebot"]["p_spam"] > 0.9
+    assert scores["desktop"]["label"] == "clean"
+    assert scores["googlebot"]["top_terms"] == ["gacor"]
+
+
+async def test_no_model_installed_means_no_classifier_data(monkeypatch):
+    import agents.chameleon.agent as cham
+
+    monkeypatch.setattr(cham, "_classifier", lambda: None)
+    soft404(monkeypatch)
+    views_from(monkeypatch, {p: page(p, ORIGIN, CLEAN_HTML) for p in ("desktop", "googlebot", "mobile_google")})
+    findings, _ = await run(make_agent(llm_answer(is_compromised=False, kind="clean", confidence=0.9,
+                                                  explanation="clean", key_evidence=[])), ORIGIN)
+    assert "classifier" not in one(findings).data

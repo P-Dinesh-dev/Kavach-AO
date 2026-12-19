@@ -31,10 +31,10 @@ QUERY_GROUPS: tuple[tuple[str, list[str]], ...] = (
     ("Indian rummy, satta and APK terms", ["rummy", "satta", "matka", "teen patti", "aviator", "apk"]),
     ("casino or betting", ["casino", "betting"]),
 )
-MAX_PAGES = 20  # spam pages checked live and listed as evidence
+MAX_PAGES = 12  # spam pages checked live and listed as evidence
 OUTBOUND_PAGES = 3  # spam pages whose outbound links are followed
 SPAM_SCORE = 50  # rule fallback threshold
-MAX_VERIFY = 25  # results the judge passed, opened to read their live text
+MAX_VERIFY = 12  # results the judge passed, opened to read their live text
 _DOC_SUFFIX = re.compile(r"\.(?:pdf|docx?|xlsx?|pptx?|zip|rar|jpe?g|png|gif|apk|mp4)(?:\?|$)", re.I)
 JUDGE_CHAR_LIMIT = 6000
 TOKEN_FILE_RE = re.compile(r"google[0-9a-f]{16}\.html")

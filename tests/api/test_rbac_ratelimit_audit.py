@@ -357,3 +357,18 @@ def test_session_tokens_carry_the_user_and_media_tickets_are_not_sessions() -> N
     media, _ = auth.issue("media", 60)
     assert auth.session_user(media) is None
     assert auth.valid_media(media) and not auth.valid_session(media)
+
+
+
+def test_scan_of_a_name_that_resolves_to_a_private_address_is_refused(
+    client: TestClient, admin: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """SSRF guard: a domain pointing at an internal address must not be fetched by the scanners."""
+    import tools.http as http_tool
+
+    async def private(url: str) -> bool:
+        return True
+
+    monkeypatch.setattr(http_tool, "_resolves_private", private)
+    r = client.post("/api/scans", json={"target": "internal.example.gov.in"}, headers=admin)
+    assert r.status_code == 400 and "private" in r.json()["detail"]

@@ -47,6 +47,9 @@ services:
       REDIS_URL: redis://redis:6379/0
       DATA_DIR: /app/data
       ALLOW_LAB_TARGETS: "false"
+      # The API port is not published: only Caddy reaches it, so trust Caddy's X-Forwarded-For. Rate limits
+      # and the audit log then see each visitor's real IP instead of Caddy's.
+      FORWARDED_ALLOW_IPS: "*"
     volumes:
       - kavach-data:/app/data
     healthcheck:

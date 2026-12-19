@@ -38,18 +38,18 @@ MAX_HTTP_CHECKS = 20
 MAX_SUSPICIOUS_FINDINGS = 20
 MAX_CONTENT_SWEEP = 40  # live subdomain homepages read once as Googlebot
 CONTENT_SWEEP_CONCURRENCY = 8
-CONTENT_SWEEP_TIMEOUT_S = 20.0
+CONTENT_SWEEP_TIMEOUT_S = 12.0
 MAX_PAGE_SWEEP = 80  # inner pages linked from the main homepage, read once as Googlebot
 SITEMAP_BUDGET_S = 15.0  # robots.txt + the site's own sitemaps, read in parallel with the homepage
 MAX_SITEMAP_PAGES = 30  # sitemap entries added to the inner-page sweep, spam-named ones first
 # Each sweep gets its own wall-clock budget inside the agent's time limit; pages not read in time are
 # listed as unchecked (never "clean") instead of failing the whole agent (svpec.edu.in, Dec 2026).
-SUB_SWEEP_BUDGET_S = 60.0
-PAGE_SWEEP_BUDGET_S = 75.0
+SUB_SWEEP_BUDGET_S = 25.0
+PAGE_SWEEP_BUDGET_S = 30.0
 # Every page read of one run (certificate names, DNS, subdomain and inner-page sweeps) must finish within this
 # many seconds of the run start. The orchestrator kills the whole agent at 240 s, which would turn every
 # finding into one "retry later", so the sweeps leave room for the homepage checks and the AI ranking.
-READ_BUDGET_S = 150.0
+READ_BUDGET_S = 55.0  # whole scan < 2 min; was 150 s (Dec 2026 scans took 2-6 min)
 # Name parts that make a subdomain look like gambling spam. Only used to decide which subdomains are read first.
 _BETTING_WORDS = (
     "bet", "casino", "slot", "win", "toto", "gacor", "judi", "togel", "satta", "matka", "rummy", "jackpot",

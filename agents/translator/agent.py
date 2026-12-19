@@ -19,6 +19,8 @@ from .render import render_report
 from .risk import risk_score
 from .telugu import llm_translate, sarvam_translate
 
+REPORT_BUDGET_S = 25.0  # the AI-written report; longer than this falls back to the template
+
 SCAN_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
@@ -97,10 +99,15 @@ class TranslatorAgent(BaseAgent):
         await self.step(emit, "Writing the report in plain English for the site administrator")
         system, user = english_prompt(site, verdict, findings)
         chunks: list[str] = []
-        try:
+
+        async def stream() -> None:
             async for piece in self.llm.stream(system, user, tier="strong", purpose="translator-report", emit=emit):
                 chunks.append(piece)
                 await emit.emit("report_chunk", text=piece)
+
+        try:
+            # Keeps the whole scan under 2 minutes; a slow model falls back to the standard template below.
+            await asyncio.wait_for(stream(), REPORT_BUDGET_S)
             if not "".join(chunks).strip():
                 raise LLMError("model returned no text")
         except Exception as e:  # noqa: BLE001 - any model failure falls back to the template
