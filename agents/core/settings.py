@@ -98,6 +98,12 @@ class Settings(BaseSettings):
     # kavach_secret signs session tokens and media tickets; falls back to the access key when empty.
     kavach_access_key: str = ""
     kavach_secret: str = ""
+    # Named users (role-based access). Each pair seeds one user at startup, only if that username does not exist yet.
+    # Roles: "admin" (everything) and "analyst" (scans and reads, no admin routes). Leave empty to skip.
+    kavach_admin_user: str = ""
+    kavach_admin_password: str = ""
+    kavach_analyst_user: str = ""
+    kavach_analyst_password: str = ""
 
     @property
     def evidence_dir(self) -> Path:

@@ -16,18 +16,23 @@ from collections.abc import AsyncIterator, Coroutine
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
-from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import Path as PathParam
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from agents.core import LLM, Settings, get_settings
 from agents.core.events import Event, Sink
 from tools import dns as dns_tools
 
-from .auth import LOGIN_DETAIL_BLOCKED, MEDIA_TTL_S, SESSION_TTL_S, Auth, AuthMiddleware, ticket_from_uri
+from .audit import record as audit_record
+from .auth import LEGACY_OWNER, LOGIN_WRONG, MEDIA_TTL_S, SESSION_TTL_S, Auth, AuthMiddleware, ticket_from_uri
 from .campaigns import build_campaigns
 from .check import RATE_WINDOW_S, CheckError, RateLimiter, check_link
 from .orchestrator import (
@@ -40,6 +45,7 @@ from .orchestrator import (
     run_scan,
     run_twins,
 )
+from .ratelimit import RateLimitMiddleware, RateLimits
 from .registry import Registry, default_registry
 from .rootcauses import build_rootcauses
 from .scheduler import recheck_watchlist
@@ -48,6 +54,7 @@ from .stats import regions, timeseries
 from .stix import to_stix
 from .store import PgStore, Store, open_store
 from .usage import usage_report
+from .users import check_login, hash_password, public_user, seed_users, valid_username, validate_password
 
 log = logging.getLogger("kavach.api")
 
@@ -82,6 +89,7 @@ class AppDeps:
     llm: LLM | None = None
     browser_pool: Any = "auto"  # "auto" loads tools.browser.BrowserPool; None disables live desktops
     scheduler: bool | None = None  # None -> env KAVACH_SCHEDULER == "1"
+    rate_limits: RateLimits | None = None  # None -> the production limits in ratelimit.RateLimits
 
 
 class ScanIn(BaseModel):
@@ -98,7 +106,36 @@ class CheckIn(BaseModel):
 
 
 class LoginIn(BaseModel):
-    key: str = Field(max_length=512)
+    """Either a named login (username + password) or the legacy shared access key (key)."""
+
+    username: str | None = Field(default=None, min_length=1, max_length=32, pattern=r"^[A-Za-z0-9_.-]+$")
+    password: str | None = Field(default=None, min_length=1, max_length=256)
+    key: str | None = Field(default=None, max_length=512)
+
+    @model_validator(mode="after")
+    def _one_shape(self) -> LoginIn:
+        if self.key is None and (self.username is None or self.password is None):
+            raise ValueError("send username and password, or key")
+        return self
+
+
+class UserIn(BaseModel):
+    username: str = Field(min_length=3, max_length=32, pattern=r"^[a-z0-9_.-]{3,32}$")
+    password: str = Field(min_length=10, max_length=256)
+    role: Literal["analyst", "admin"]
+
+    @field_validator("username")
+    @classmethod
+    def _not_reserved(cls, value: str) -> str:
+        if not valid_username(value):
+            raise ValueError("this user name is reserved")
+        return value
+
+    @field_validator("password")
+    @classmethod
+    def _password_rules(cls, value: str) -> str:
+        validate_password(value)  # ValueError -> 422 with the rule, never the password
+        return value
 
 
 class ReportedIn(BaseModel):
@@ -127,6 +164,52 @@ class SweepIn(BaseModel):
 
 class GuardIn(BaseModel):
     text: str = Field(max_length=20000)
+
+
+class ErrorBoundary:
+    """Pure ASGI. An unexpected exception becomes a 500 JSON answer; the server does not crash and the log gets
+    only the exception type and the path (messages and tracebacks can carry request data, so they are left out)."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        started = False
+
+        async def tracked_send(message: Any) -> None:
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+            await send(message)
+
+        try:
+            await self.app(scope, receive, tracked_send)
+        except Exception as exc:  # noqa: BLE001 - this is the last safety net for every HTTP request
+            log.error("unhandled %s on %s %s", type(exc).__name__, scope.get("method"), scope.get("path"))
+            if not started:
+                await JSONResponse({"detail": "Internal error"}, status_code=500)(scope, receive, send)
+
+
+_SECRET_FIELD_HINTS = ("password", "key", "token", "secret")
+
+
+async def _validation_failed(request: Request, exc: RequestValidationError) -> JSONResponse:
+    """422 without echoing secrets back: the `input` of a password, key or token field is dropped."""
+    errors: list[dict[str, Any]] = []
+    for err in exc.errors():
+        clean = {k: v for k, v in err.items() if k not in ("input", "ctx", "url")}
+        loc = [str(p) for p in err.get("loc", ())]
+        if "input" in err and not (loc and any(h in loc[-1].lower() for h in _SECRET_FIELD_HINTS)):
+            clean["input"] = err["input"]
+        errors.append(clean)
+    return JSONResponse({"detail": jsonable_encoder(errors)}, status_code=422)
+
+
+def _too_many(seconds: int) -> str:
+    return f"Too many requests. Try again in {seconds} seconds."
 
 
 DNS_TIMEOUT_S = 8.0  # longest a DNS ownership check may take
@@ -261,6 +344,9 @@ def create_app(deps: AppDeps | None = None) -> FastAPI:
         registry = deps.registry if deps.registry is not None else default_registry
         sinks: list[Sink] = [broadcaster, recorder, StoreSink(store)]
 
+        await seed_users(store, s)
+        # Auth is on when there is an access key or at least one named user; otherwise local development.
+        auth.enabled = bool(auth.access_key) or bool(await store.list_users())
         app.state.settings = s
         app.state.store = store
         app.state.pool = pool
@@ -286,9 +372,40 @@ def create_app(deps: AppDeps | None = None) -> FastAPI:
             await store.close()
 
     auth = Auth(build_settings.kavach_access_key, build_settings.kavach_secret)
+    limits = deps.rate_limits or RateLimits()
     app = FastAPI(title="Kavach API", version="0.1.0", lifespan=lifespan)
-    # Auth is added before CORS so CORS is the outermost layer and its headers also appear on 401s.
-    app.add_middleware(AuthMiddleware, auth=auth)
+    app.add_exception_handler(RequestValidationError, _validation_failed)  # type: ignore[arg-type]  # narrower type
+
+    def _store() -> Store | None:
+        return getattr(app.state, "store", None)
+
+    async def audit_action(
+        request: Request | None, action: str, *, scope: Scope | None = None, **kw: Any
+    ) -> None:
+        """Writes one audit row (never raises). Pass `request` for the signed-in user, or `scope` from middleware."""
+        await audit_record(_store(), request_or_scope=scope if scope is not None else request,
+                           action=action, **kw)
+
+    async def _on_refused(scope: Scope, action: str, status: int, detail: dict[str, Any]) -> None:
+        """Forbidden (403) and rate-limited (429) requests, from the middleware."""
+        target = f"{scope.get('method')} {scope.get('path')}"
+        await audit_action(None, action, scope=scope, target=target, status=status, detail=detail)
+
+    async def _is_active(username: str) -> bool:
+        """A disabled user's session stops working at once. The legacy owner key has no stored row."""
+        if username == LEGACY_OWNER:
+            return True
+        store = _store()
+        if store is None:
+            return False
+        row = await store.get_user(username)
+        return row is not None and not bool(row["disabled"])
+
+    # Added innermost first. The last one added is the outermost: CORS, then the error boundary, then auth (so
+    # CORS also decorates 401 and 403 answers), then the rate limit, which needs the signed-in user.
+    app.add_middleware(RateLimitMiddleware, limits=limits, auth=auth, on_event=_on_refused)
+    app.add_middleware(AuthMiddleware, auth=auth, is_active=_is_active, on_event=_on_refused)
+    app.add_middleware(ErrorBoundary)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=origins,
@@ -302,19 +419,76 @@ def create_app(deps: AppDeps | None = None) -> FastAPI:
         return {"auth_required": auth.enabled}
 
     @app.post("/api/auth/login")
-    async def login(body: LoginIn, request: Request) -> dict[str, str]:
+    async def login(body: LoginIn, request: Request) -> dict[str, Any]:
         client = request.client.host if request.client else "unknown"
-        if auth.enabled:
-            if auth.login_limiter.blocked(client):
-                raise HTTPException(status_code=429, detail=LOGIN_DETAIL_BLOCKED,
-                                    headers={"Retry-After": "60"})
-            if not auth.key_matches(body.key):
+        attempted = (body.username or "").strip().lower() or "(access key)"
+
+        async def refuse(status: int, reason: str) -> None:
+            await audit_action(request, "login_failure", username=attempted[:64], status=status,
+                               detail={"reason": reason})
+
+        if auth.enabled and auth.login_limiter.blocked(client):
+            await refuse(429, "too many failures")
+            raise HTTPException(status_code=429, detail=_too_many(60), headers={"Retry-After": "60"})
+        if body.key is not None:
+            if auth.enabled and not auth.key_matches(body.key):
                 auth.login_limiter.record_failure(client)
-                raise HTTPException(status_code=401, detail="wrong access key")
-        token, expires_at = auth.issue("session", SESSION_TTL_S)
+                await refuse(401, "wrong access key")
+                raise HTTPException(status_code=401, detail=LOGIN_WRONG)
+            username, role = LEGACY_OWNER, "admin"
+        else:
+            row = await app.state.store.get_user(attempted) if body.username else None
+            password_ok = await asyncio.to_thread(
+                check_login, body.password or "", row["password_hash"] if row else None
+            )
+            if row is None or row["disabled"] or not password_ok:
+                auth.login_limiter.record_failure(client)
+                await refuse(401, "wrong username or password")
+                raise HTTPException(status_code=401, detail=LOGIN_WRONG)
+            username, role = str(row["username"]), str(row["role"])
+        token, expires_at = auth.issue_session(username, role, SESSION_TTL_S)
         media_ticket, media_expires_at = auth.issue("media", MEDIA_TTL_S)
+        await audit_action(request, "login_success", username=username, role=role)
         return {"token": token, "expires_at": expires_at,
-                "media_ticket": media_ticket, "media_expires_at": media_expires_at}
+                "media_ticket": media_ticket, "media_expires_at": media_expires_at,
+                "username": username, "role": role}
+
+    @app.get("/api/auth/me")
+    async def auth_me(request: Request) -> dict[str, str]:
+        """Who the session belongs to. The middleware has already checked the token."""
+        return {"username": str(getattr(request.state, "username", "local")),
+                "role": str(getattr(request.state, "role", "admin"))}
+
+    @app.get("/api/audit")
+    async def audit_entries(limit: Annotated[int, Query(ge=1, le=1000)] = 200) -> dict[str, Any]:
+        """Admin only (middleware). Newest first."""
+        return {"entries": await app.state.store.list_audit(limit=limit)}
+
+    @app.get("/api/users")
+    async def list_users() -> dict[str, Any]:
+        return {"users": [public_user(row) for row in await app.state.store.list_users()]}
+
+    @app.post("/api/users", status_code=201)
+    async def create_user(body: UserIn, request: Request) -> dict[str, str]:
+        st = app.state.store
+        password_hash = await asyncio.to_thread(hash_password, body.password)
+        if not await st.create_user(body.username, password_hash, body.role):
+            raise HTTPException(status_code=409, detail="a user with this name already exists")
+        await audit_action(request, "user_create", target=body.username, detail={"role": body.role})
+        return {"username": body.username, "role": body.role}
+
+    @app.post("/api/users/{username}/disable")
+    async def disable_user(
+        request: Request,
+        username: Annotated[str, PathParam(min_length=3, max_length=32, pattern=r"^[a-z0-9_.-]{3,32}$")],
+    ) -> dict[str, Any]:
+        target = username.strip().lower()
+        if str(getattr(request.state, "username", "")) == target:
+            raise HTTPException(status_code=400, detail="you cannot disable your own account")
+        if not await app.state.store.set_user_disabled(target, True):
+            raise HTTPException(status_code=404, detail="user not found")
+        await audit_action(request, "user_disable", target=target)
+        return {"username": target, "disabled": True}
 
     @app.get("/api/auth/media-ticket")
     async def media_ticket() -> dict[str, str]:
@@ -332,7 +506,7 @@ def create_app(deps: AppDeps | None = None) -> FastAPI:
         return {"ok": True}
 
     @app.post("/api/scans")
-    async def start_scan(body: ScanIn) -> dict[str, str]:
+    async def start_scan(body: ScanIn, request: Request) -> dict[str, str]:
         target = body.target.strip()
         try:
             _, domain = normalize_target(target)
@@ -340,6 +514,7 @@ def create_app(deps: AppDeps | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail=str(e)) from e
         st = app.state
         scan_id = await create_scan_row(st.store, target=target, domain=domain, kind="scan")
+        await audit_action(request, "start_scan", target=domain, detail={"scan_id": scan_id})
         st.broadcaster.open(scan_id)
         _spawn(app, _background(app, scan_id, run_scan(
             target, store=st.store, sinks=st.sinks, ctx=st.ctx, scan_id=scan_id, registry=st.registry,
@@ -407,11 +582,12 @@ def create_app(deps: AppDeps | None = None) -> FastAPI:
         await _safe_close(ws)
 
     @app.post("/api/hunts")
-    async def start_hunt(body: HuntIn) -> dict[str, str]:
+    async def start_hunt(body: HuntIn, request: Request) -> dict[str, str]:
         seeds = [s.strip() for s in body.seeds if s.strip()]
         st = app.state
         label = "hunt: " + (", ".join(seeds) if seeds else "default seeds")
         scan_id = await create_scan_row(st.store, target=label, domain="hunt", kind="hunt")
+        await audit_action(request, "start_hunt", target=label, detail={"scan_id": scan_id, "seeds": len(seeds)})
         st.broadcaster.open(scan_id)
         _spawn(app, _background(app, scan_id, run_hunt(
             seeds, store=st.store, sinks=st.sinks, ctx=st.ctx,
@@ -425,20 +601,23 @@ def create_app(deps: AppDeps | None = None) -> FastAPI:
         return await app.state.store.list_watchlist()
 
     @app.post("/api/watchlist/{domain}/reported")
-    async def watchlist_reported(domain: str, body: ReportedIn) -> dict[str, Any]:
+    async def watchlist_reported(domain: str, body: ReportedIn, request: Request) -> dict[str, Any]:
         host = _plain_domain(domain)
         row = await app.state.store.mark_reported(host, body.reported, body.date, body.note)
         if row is None:
             raise HTTPException(status_code=404, detail="domain is not on the watchlist")
+        await audit_action(request, "mark_reported", target=host,
+                           detail={"reported": body.reported, "date": str(body.date) if body.date else None})
         return row
 
     @app.post("/api/watchlist/{domain}/recheck")
-    async def watchlist_recheck(domain: str) -> dict[str, str]:
+    async def watchlist_recheck(domain: str, request: Request) -> dict[str, str]:
         host = _plain_domain(domain)
         st = app.state
         if await st.store.get_watch(host) is None:
             raise HTTPException(status_code=404, detail="domain is not on the watchlist")
         scan_id = await create_scan_row(st.store, target=host, domain=host, kind="scan")
+        await audit_action(request, "recheck", target=host, detail={"scan_id": scan_id})
         st.broadcaster.open(scan_id)
         _spawn(app, _background(app, scan_id, run_scan(
             host, store=st.store, sinks=st.sinks, ctx=st.ctx, scan_id=scan_id, registry=st.registry,
@@ -457,12 +636,13 @@ def create_app(deps: AppDeps | None = None) -> FastAPI:
         return _ownership_body(host, token, bool(own and own["verified_owner"]))
 
     @app.post("/api/domains/{domain}/ownership/verify")
-    async def domain_ownership_verify(domain: str) -> dict[str, Any]:
+    async def domain_ownership_verify(domain: str, request: Request) -> dict[str, Any]:
         host = _plain_domain(domain)
         st = app.state.store
         own = await st.get_ownership(host)
         if own is None or not own["ownership_token"]:
             raise HTTPException(status_code=400, detail="no ownership token yet; call GET ownership first")
+        await audit_action(request, "ownership_verify", target=host)
         record_name = f"_kavach-verify.{host}"
         expected = f"kavach-verify={own['ownership_token']}"
         try:
@@ -487,10 +667,11 @@ def create_app(deps: AppDeps | None = None) -> FastAPI:
                           "then check again."}
 
     @app.post("/api/twins")
-    async def start_twins(body: TwinsIn) -> dict[str, str]:
+    async def start_twins(body: TwinsIn, request: Request) -> dict[str, str]:
         host = _plain_domain(body.domain)
         st = app.state
         scan_id = await create_scan_row(st.store, target=host, domain=host, kind="twins")
+        await audit_action(request, "start_twins", target=host, detail={"scan_id": scan_id})
         st.broadcaster.open(scan_id)
         _spawn(app, _background(app, scan_id, run_twins(
             host, store=st.store, sinks=st.sinks, ctx=st.ctx, scan_id=scan_id, registry=st.registry,
@@ -498,11 +679,12 @@ def create_app(deps: AppDeps | None = None) -> FastAPI:
         return {"scan_id": scan_id}
 
     @app.post("/api/rootcause")
-    async def start_root_cause(body: RootCauseIn) -> dict[str, str]:
+    async def start_root_cause(body: RootCauseIn, request: Request) -> dict[str, str]:
         """Pathfinder on one site's stored evidence: how it was most likely hacked and why it stayed hacked."""
         host = _plain_domain(body.domain).removeprefix("www.")
         st = app.state
         scan_id = await create_scan_row(st.store, target=host, domain=host, kind="rootcause")
+        await audit_action(request, "start_rootcause", target=host, detail={"scan_id": scan_id})
         st.broadcaster.open(scan_id)
         _spawn(app, _background(app, scan_id, run_root_cause(
             host, store=st.store, sinks=st.sinks, ctx=st.ctx, scan_id=scan_id, registry=st.registry,
@@ -510,7 +692,7 @@ def create_app(deps: AppDeps | None = None) -> FastAPI:
         return {"scan_id": scan_id}
 
     @app.post("/api/rootcause/backfill")
-    async def backfill_root_causes(body: BackfillIn) -> dict[str, Any]:
+    async def backfill_root_causes(body: BackfillIn, request: Request) -> dict[str, Any]:
         """Trace every confirmed-hacked site from stored evidence, one after another. No searches, no browsers."""
         st = app.state
         if body.domains:
@@ -534,6 +716,7 @@ def create_app(deps: AppDeps | None = None) -> FastAPI:
 
         if hosts:
             _spawn(app, run_all())
+        await audit_action(request, "rootcause_backfill", detail={"queued": len(hosts), "redo": body.redo})
         return {"queued": len(hosts), "domains": hosts}
 
     @app.get("/api/rootcauses")
@@ -546,7 +729,7 @@ def create_app(deps: AppDeps | None = None) -> FastAPI:
         return build_campaigns(await app.state.store.confirmed_findings())
 
     @app.post("/api/sweeps")
-    async def start_sweep(body: SweepIn) -> dict[str, str]:
+    async def start_sweep(body: SweepIn, request: Request) -> dict[str, str]:
         # Imported here so the API still starts in a build where the sweep runner is missing.
         from .orchestrator import run_sweep
 
@@ -554,6 +737,7 @@ def create_app(deps: AppDeps | None = None) -> FastAPI:
         target = f"sweep: {len(hosts)} domains" if hosts else "sweep: known official domains"
         st = app.state
         scan_id = await create_scan_row(st.store, target=target, domain="sweep", kind="sweep")
+        await audit_action(request, "start_sweep", target=target, detail={"scan_id": scan_id})
         st.broadcaster.open(scan_id)
         _spawn(app, _background(app, scan_id, run_sweep(
             hosts, store=st.store, sinks=st.sinks, ctx=st.ctx, limit=body.limit, scan_id=scan_id,

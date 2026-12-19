@@ -124,6 +124,20 @@ def _event_params(ev: Event) -> tuple[Any, ...]:
     return (ev.id, ev.scan_id, ev.agent, ev.type, ev.message, json.dumps(ev.data), ev.ts)
 
 
+_AUDIT_FIELDS = ("username", "role", "action", "target", "ip", "status")
+
+
+def _audit_row(row_id: int, entry: dict[str, Any]) -> dict[str, Any]:
+    """One audit_log row in the shape list_audit returns."""
+    detail = entry.get("detail")
+    return {
+        "id": row_id,
+        "ts": entry.get("ts") or datetime.now(UTC),
+        **{k: entry.get(k) for k in _AUDIT_FIELDS},
+        "detail": dict(detail) if isinstance(detail, dict) else {},
+    }
+
+
 def _record(rec: Any) -> dict[str, Any]:
     out = dict(rec)
     for key, value in list(out.items()):
@@ -199,6 +213,28 @@ class Store(Protocol):
 
     async def domain_findings(self, domain: str, limit: int = 400) -> list[dict[str, Any]]: ...
 
+    async def create_user(self, username: str, password_hash: str, role: str) -> bool:
+        """False when the username already exists (nothing is overwritten)."""
+        ...
+
+    async def get_user(self, username: str) -> dict[str, Any] | None:
+        """Includes password_hash. Internal use only: never put this in an API response."""
+        ...
+
+    async def list_users(self) -> list[dict[str, Any]]:
+        """username, role, disabled, created_at. No hash."""
+        ...
+
+    async def set_user_disabled(self, username: str, disabled: bool) -> bool:
+        """False when there is no such user."""
+        ...
+
+    async def add_audit(self, entry: dict[str, Any]) -> None: ...
+
+    async def list_audit(self, limit: int = 200) -> list[dict[str, Any]]:
+        """Newest first."""
+        ...
+
     async def ping(self) -> bool: ...
 
     async def close(self) -> None: ...
@@ -217,6 +253,8 @@ class MemoryStore:
         self._watch: dict[str, dict[str, Any]] = {}
         self._domains: dict[str, dict[str, Any]] = {}
         self._lookalikes: dict[str, dict[str, Any]] = {}
+        self._users: dict[str, dict[str, Any]] = {}
+        self._audit: list[dict[str, Any]] = []
         self._seq = 0
 
     def _next_id(self) -> int:
@@ -446,6 +484,36 @@ class MemoryStore:
                     rows.append({k: f.get(k) for k in _CONFIRMED_FIELDS})
         rows.sort(key=lambda r: (r["created_at"], r["id"]), reverse=True)
         return rows[:limit]
+
+    async def create_user(self, username: str, password_hash: str, role: str) -> bool:
+        if username in self._users:
+            return False
+        self._users[username] = {
+            "username": username, "password_hash": password_hash, "role": role,
+            "disabled": False, "created_at": datetime.now(UTC),
+        }
+        return True
+
+    async def get_user(self, username: str) -> dict[str, Any] | None:
+        row = self._users.get(username)
+        return dict(row) if row else None
+
+    async def list_users(self) -> list[dict[str, Any]]:
+        rows = sorted(self._users.values(), key=lambda r: (r["created_at"], r["username"]))
+        return [{k: r[k] for k in ("username", "role", "disabled", "created_at")} for r in rows]
+
+    async def set_user_disabled(self, username: str, disabled: bool) -> bool:
+        row = self._users.get(username)
+        if row is None:
+            return False
+        row["disabled"] = disabled
+        return True
+
+    async def add_audit(self, entry: dict[str, Any]) -> None:
+        self._audit.append(_audit_row(self._next_id(), entry))
+
+    async def list_audit(self, limit: int = 200) -> list[dict[str, Any]]:
+        return [dict(r) for r in reversed(self._audit[-limit:])] if limit > 0 else []
 
     async def ping(self) -> bool:
         return False  # no database behind this store
@@ -715,6 +783,49 @@ class PgStore:
             "or lower(split_part(split_part(split_part(f.url, '://', 2), '/', 1), ':', 1)) like '%.' || $1 "
             "order by f.created_at desc, f.id desc limit $2",
             d, limit,
+        )
+        return [_record(r) for r in rows]
+
+    async def create_user(self, username: str, password_hash: str, role: str) -> bool:
+        rec = await self._pool.fetchrow(
+            "insert into users (username, password_hash, role) values ($1, $2, $3) "
+            "on conflict (username) do nothing returning username",
+            username, password_hash, role,
+        )
+        return rec is not None
+
+    async def get_user(self, username: str) -> dict[str, Any] | None:
+        rec = await self._pool.fetchrow(
+            "select username, password_hash, role, disabled, created_at from users where username = $1", username
+        )
+        return _record(rec) if rec else None
+
+    async def list_users(self) -> list[dict[str, Any]]:
+        rows = await self._pool.fetch(
+            "select username, role, disabled, created_at from users order by created_at, username"
+        )
+        return [_record(r) for r in rows]
+
+    async def set_user_disabled(self, username: str, disabled: bool) -> bool:
+        rec = await self._pool.fetchrow(
+            "update users set disabled = $2 where username = $1 returning username", username, disabled
+        )
+        return rec is not None
+
+    async def add_audit(self, entry: dict[str, Any]) -> None:
+        await self._pool.execute(
+            "insert into audit_log (ts, username, role, action, target, ip, status, detail) "
+            "values ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)",
+            entry.get("ts") or datetime.now(UTC), entry.get("username"), entry.get("role"), entry.get("action"),
+            entry.get("target"), entry.get("ip"), entry.get("status"),
+            json.dumps(jsonable(entry.get("detail") or {})),
+        )
+
+    async def list_audit(self, limit: int = 200) -> list[dict[str, Any]]:
+        rows = await self._pool.fetch(
+            "select id, ts, username, role, action, target, ip, status, detail from audit_log "
+            "order by id desc limit $1",
+            limit,
         )
         return [_record(r) for r in rows]
 
