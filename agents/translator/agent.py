@@ -20,6 +20,7 @@ from .risk import risk_score
 from .telugu import llm_translate, sarvam_translate
 
 REPORT_BUDGET_S = 14.0  # the AI-written report; longer than this falls back to the template
+TELUGU_BUDGET_S = 10.0  # the Telugu translation; longer than this keeps the report in English only
 
 SCAN_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
@@ -58,7 +59,11 @@ class TranslatorAgent(BaseAgent):
         )
 
         en_text = await self._write_english(site, verdict, findings, emit)
-        te_text = await self._translate_telugu(en_text, emit)
+        try:
+            te_text = await asyncio.wait_for(self._translate_telugu(en_text, emit), TELUGU_BUDGET_S)
+        except TimeoutError:
+            await self.step(emit, "Telugu translation took too long; the report is in English only this time")
+            te_text = ""
 
         folder = report_dir(self.settings, scan_id)
         evidence_dir = self.settings.evidence_dir

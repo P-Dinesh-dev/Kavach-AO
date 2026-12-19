@@ -20,9 +20,10 @@ import json
 import logging
 import operator
 import re
+import time
 import uuid
 from collections.abc import Awaitable, Callable, Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Annotated, Any, TypedDict
 from urllib.parse import urlsplit
@@ -137,6 +138,12 @@ class _Run:
     ctx: AgentContext
     registry: Registry
     follow_up: FollowUp | None = None  # hunts: called with new confirmed hosts to queue full scans
+    started: float = field(default_factory=time.monotonic)  # for the scan's total time budget
+
+    def left_s(self, cap: float, floor: float) -> float:
+        """Time a late phase may use: its cap, cut to what is left of the scan's total budget (never below floor)."""
+        left = self.settings.scan_total_budget_s - (time.monotonic() - self.started)
+        return max(floor, min(cap, left))
 
     @property
     def settings(self) -> Settings:
@@ -450,7 +457,7 @@ def build_scan_graph(run: _Run) -> Any:
             default=str,
         )
         found = await _run_agent(run, "pathfinder", arg=payload, url=state["domain"], emit=emit,
-                                  limit_s=run.settings.scan_pathfinder_limit_s)
+                                  limit_s=run.left_s(run.settings.scan_pathfinder_limit_s, 8))
         await _persist(run, found, emit)
         return {"findings": found}
 
@@ -465,7 +472,7 @@ def build_scan_graph(run: _Run) -> Any:
             default=str,
         )
         found = await _run_agent(run, "translator", arg=payload, url=state["domain"], emit=emit,
-                                  limit_s=run.settings.scan_translator_limit_s)
+                                  limit_s=run.left_s(run.settings.scan_translator_limit_s, 16))
         await _persist(run, found, emit)
         return {"findings": found}
 
