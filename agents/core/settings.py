@@ -83,7 +83,7 @@ class Settings(BaseSettings):
     scan_pathfinder_limit_s: int = 18  # at most; less when the checkers used more of the total
     scan_translator_limit_s: int = 34  # at most; less when earlier phases used more of the total
     scan_total_budget_s: int = 115  # the whole scan, prepare to finish
-    llm_judge_timeout_s: float = 60.0  # one structured AI judgement; slower answers fall back to the rules
+    llm_judge_timeout_s: float | None = None  # Deep scans: no cap on one structured AI judgement
     quick_llm_judge_timeout_s: float = 15.0  # the same, in a Quick scan (< 2 min)
     # Distinct suspect sites a hunt or sweep checks live with Chameleon (env KAVACH_HUNT_CONFIRM_LIMIT).
     hunt_confirm_limit: int = Field(

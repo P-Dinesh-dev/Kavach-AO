@@ -649,7 +649,10 @@ class LocksmithAgent(BaseAgent):
         if cut:
             note = f"{len(links) - cut} of {len(links)} inner pages read ({cut} not reached in the time budget)"
             # Most pages read: a stated coverage note. Most pages missed: not enough to call the site clean.
-            (sig.coverage if cut * 2 <= len(links) else sig.unchecked).append(note)
+            # Deep scan: any unread page means 'retry later', never clean. Quick scan: most pages read is a stated
+            # coverage note instead.
+            quick_ok = scan_budget(self.ctx, False, True) and cut * 2 <= len(links)
+            (sig.coverage if quick_ok else sig.unchecked).append(note)
         sig.page_spam = [r for r in results if r is not None]
         if sig.page_spam:
             await self.step(emit, f"Found planted gambling text on {len(sig.page_spam)} page(s): "

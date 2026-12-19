@@ -303,7 +303,7 @@ class LLM:
             limit = JUDGE_TIMEOUT_S.get() or self.s.llm_judge_timeout_s
             return await asyncio.wait_for(ask(), limit)
         except TimeoutError as e:
-            raise LLMError(f"{schema.__name__}: no answer within {limit:.0f} s") from e
+            raise LLMError(f"{schema.__name__}: no answer within {limit or 0:.0f} s") from e
 
     async def stream(
         self, system: str, user: str, *, tier: Tier = "strong", purpose: str = "", emit: Emitter | None = None
