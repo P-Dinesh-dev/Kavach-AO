@@ -34,6 +34,7 @@ QUERY_GROUPS: tuple[tuple[str, list[str]], ...] = (
 MAX_PAGES = 12  # spam pages checked live and listed as evidence
 OUTBOUND_PAGES = 3  # spam pages whose outbound links are followed
 SPAM_SCORE = 50  # rule fallback threshold
+PAGE_PHASE_BUDGET_S = 20.0  # each of the two live page phases (whole scan < 2 min)
 MAX_VERIFY = 12  # results the judge passed, opened to read their live text
 _DOC_SUFFIX = re.compile(r"\.(?:pdf|docx?|xlsx?|pptx?|zip|rar|jpe?g|png|gif|apk|mp4)(?:\?|$)", re.I)
 JUDGE_CHAR_LIMIT = 6000
@@ -113,11 +114,20 @@ class LibrarianAgent(BaseAgent):
         }
         ordered = sorted(results, key=lambda r: scores[r.url].score, reverse=True)
         flags = await self._classify(ordered, scores, emit)
-        prefetched = await self._verify_live(ordered, flags, emit, http, diff)
+        try:
+            prefetched = await asyncio.wait_for(self._verify_live(ordered, flags, emit, http, diff), PAGE_PHASE_BUDGET_S)
+        except TimeoutError:
+            await self.step(emit, "Live check of search results stopped at the scan time budget; using search evidence")
+            prefetched = {}
         spam = [r for r in ordered if flags[r.url][0]]
         spam.sort(key=lambda r: flags[r.url][2] != "page")  # confirmed live text first
 
-        pages = await self._check_pages(spam[:MAX_PAGES], emit, http, prefetched)
+        try:
+            pages = await asyncio.wait_for(self._check_pages(spam[:MAX_PAGES], emit, http, prefetched),
+                                           PAGE_PHASE_BUDGET_S)
+        except TimeoutError:
+            await self.step(emit, "Page checks stopped at the scan time budget")
+            pages = []
         outbound: set[str] = set()
         for r, fr, _ in pages[:OUTBOUND_PAGES]:
             if fr is not None and fr.html:

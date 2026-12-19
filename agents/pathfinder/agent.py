@@ -26,7 +26,8 @@ from agents.core import BaseAgent, Emitter, Finding
 
 from .reasoning import CONFIRMED_KINDS, RootCause, analyse, hacked_hosts, spam_urls
 
-FORENSIC_BUDGET_S = 15.0  # all outside lookups together; the agent's own time limit is enforced by the orchestrator
+FORENSIC_BUDGET_S = 8.0
+NARRATIVE_BUDGET_S = 6.0  # the AI's prose summary; the structured analysis stands without it  # all outside lookups together; the agent's own time limit is enforced by the orchestrator
 NARRATIVE_SYSTEM = (
     "You explain to the administrator of an Indian government or college website, in plain English, how their site "
     "was most likely hacked and why it stayed hacked. Use ONLY the facts given. Never invent CVE numbers, dates, "
@@ -205,11 +206,11 @@ class PathfinderAgent(BaseAgent):
             "hacked_hosts": rc.hacked_hosts,
         }
         try:
-            text = await self.llm.complete(
+            text = await asyncio.wait_for(self.llm.complete(
                 [{"role": "system", "content": NARRATIVE_SYSTEM},
                  {"role": "user", "content": json.dumps(facts, ensure_ascii=False, default=str)[:6000]}],
                 tier="strong", purpose="pathfinder-narrative", emit=emit, max_tokens=600,
-            )
+            ), NARRATIVE_BUDGET_S)
             if text.strip():
                 return text.strip()
         except Exception:  # noqa: BLE001 - the structured analysis stands without the prose

@@ -79,9 +79,10 @@ class Settings(BaseSettings):
     agent_time_limit_s: int = 240  # hunts, sweeps and other long runs
     # A full scan must finish in under 2 minutes (hackathon R1/NFR): checkers in parallel, then Pathfinder,
     # then the report. Each agent also keeps its own internal budget below these caps.
-    scan_checker_limit_s: int = 75
-    scan_pathfinder_limit_s: int = 22
-    scan_translator_limit_s: int = 32
+    scan_checker_limit_s: int = 80
+    scan_pathfinder_limit_s: int = 18
+    scan_translator_limit_s: int = 20
+    llm_judge_timeout_s: float = 15.0  # one structured AI judgement; slower answers fall back to the rules
     # Distinct suspect sites a hunt or sweep checks live with Chameleon (env KAVACH_HUNT_CONFIRM_LIMIT).
     hunt_confirm_limit: int = Field(
         default=6, validation_alias=AliasChoices("KAVACH_HUNT_CONFIRM_LIMIT", "hunt_confirm_limit")

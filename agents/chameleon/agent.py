@@ -27,6 +27,8 @@ from .schemas import CloakingVerdict
 log = logging.getLogger("kavach.chameleon")
 
 BROWSER_PASS_BUDGET_S = 45.0  # all three live desktop views together (whole scan < 2 min)
+CHAMELEON_BUDGET_S = 65.0  # the whole agent, inside the scan's 80 s checker cap
+AI_VERDICT_RESERVE_S = 17.0  # kept for the AI judge (15 s timeout) after the live views
 
 _CLF: Any = None
 
@@ -389,6 +391,7 @@ class ChameleonAgent(BaseAgent):
 
         url = normalize_target(target)
         host = host_of(url)
+        self._deadline = time.monotonic() + CHAMELEON_BUDGET_S
 
         await self.step(emit, f"Fetching {url} as Googlebot, Mobile-Google and Desktop visitors in parallel")
         fetched, soft = await asyncio.gather(http.fetch_all_profiles(url), self._soft404(host, emit))
@@ -495,7 +498,9 @@ class ChameleonAgent(BaseAgent):
         if not live or browser is None:
             await self.step(emit, "Live desktop offline: using plain HTTP only")
             return
-        deadline = time.monotonic() + BROWSER_PASS_BUDGET_S
+        # Leave room for the AI verdict after the live views (whole scan < 2 min).
+        own = getattr(self, "_deadline", time.monotonic() + CHAMELEON_BUDGET_S) - AI_VERDICT_RESERVE_S
+        deadline = min(time.monotonic() + BROWSER_PASS_BUDGET_S, own)
         for profile in PROFILE_ORDER:
             label = LABELS[profile]
             left = deadline - time.monotonic()

@@ -49,7 +49,7 @@ PAGE_SWEEP_BUDGET_S = 30.0
 # Every page read of one run (certificate names, DNS, subdomain and inner-page sweeps) must finish within this
 # many seconds of the run start. The orchestrator kills the whole agent at 240 s, which would turn every
 # finding into one "retry later", so the sweeps leave room for the homepage checks and the AI ranking.
-READ_BUDGET_S = 55.0  # whole scan < 2 min; was 150 s (Dec 2026 scans took 2-6 min)
+READ_BUDGET_S = 35.0  # whole scan < 2 min; was 150 s (Dec 2026 scans took 2-6 min)
 # Name parts that make a subdomain look like gambling spam. Only used to decide which subdomains are read first.
 _BETTING_WORDS = (
     "bet", "casino", "slot", "win", "toto", "gacor", "judi", "togel", "satta", "matka", "rummy", "jackpot",

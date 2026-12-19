@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -275,18 +276,28 @@ class LLM:
             {"role": "user", "content": user},
         ]
         last_err = ""
-        for _ in range(attempts):
-            text = await self.complete(messages, tier=tier, json_mode=True, purpose=purpose, emit=emit)
-            try:
-                return schema.model_validate_json(_extract_json(text))
-            except (ValidationError, ValueError) as e:
-                last_err = str(e)[:500]
-                messages = [
-                    *messages,
-                    {"role": "assistant", "content": text},
-                    {"role": "user", "content": f"That did not match the schema: {last_err}. Reply with corrected JSON only."},
-                ]
-        raise LLMError(f"schema validation failed for {schema.__name__}: {last_err}")
+
+        async def ask() -> T:
+            nonlocal messages, last_err
+            for _ in range(attempts):
+                text = await self.complete(messages, tier=tier, json_mode=True, purpose=purpose, emit=emit)
+                try:
+                    return schema.model_validate_json(_extract_json(text))
+                except (ValidationError, ValueError) as e:
+                    last_err = str(e)[:500]
+                    messages = [
+                        *messages,
+                        {"role": "assistant", "content": text},
+                        {"role": "user",
+                         "content": f"That did not match the schema: {last_err}. Reply with corrected JSON only."},
+                    ]
+            raise LLMError(f"schema validation failed for {schema.__name__}: {last_err}")
+
+        try:
+            # Every caller falls back to its rules on LLMError, so a slow model never stalls a scan.
+            return await asyncio.wait_for(ask(), self.s.llm_judge_timeout_s)
+        except TimeoutError as e:
+            raise LLMError(f"{schema.__name__}: no answer within {self.s.llm_judge_timeout_s:.0f} s") from e
 
     async def stream(
         self, system: str, user: str, *, tier: Tier = "strong", purpose: str = "", emit: Emitter | None = None
