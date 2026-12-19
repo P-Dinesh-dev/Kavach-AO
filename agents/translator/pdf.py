@@ -28,6 +28,7 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.pdfmetrics import registerFontFamily
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas as rl_canvas
 from reportlab.platypus import Image, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
@@ -102,6 +103,9 @@ def telugu_font_name() -> str | None:
                 else TTFont(_TELUGU_FONT, path, subfontIndex=index)
             )
             pdfmetrics.registerFont(font)
+            # One face for every style, so <b>/<i> markup in a Telugu paragraph never fails to resolve.
+            registerFontFamily(_TELUGU_FONT, normal=_TELUGU_FONT, bold=_TELUGU_FONT, italic=_TELUGU_FONT,
+                               boldItalic=_TELUGU_FONT)
         except Exception as e:  # noqa: BLE001 - try the next candidate
             log.info("Telugu font %s unusable (%s)", path, type(e).__name__)
             continue

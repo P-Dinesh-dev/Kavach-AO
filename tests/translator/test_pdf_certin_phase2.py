@@ -237,6 +237,15 @@ def test_telugu_block_without_a_font_is_a_note_not_glyphs(monkeypatch, shot):
 
 
 def test_telugu_block_with_a_font_is_written_in_that_font(monkeypatch, shot):
+    # CI runners have no Telugu font: register a stand-in face under the name, as telugu_font_name() would.
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.pdfmetrics import registerFontFamily
+    from reportlab.pdfbase.ttfonts import TTFont
+
+    if "KavachTelugu" not in pdfmetrics.getRegisteredFontNames():
+        pdfmetrics.registerFont(TTFont("KavachTelugu", str(certin_pdf._VERA_DIR / "Vera.ttf")))
+        registerFontFamily("KavachTelugu", normal="KavachTelugu", bold="KavachTelugu", italic="KavachTelugu",
+                           boldItalic="KavachTelugu")
     monkeypatch.setattr(certin_pdf, "telugu_font_name", lambda: "KavachTelugu")
     story = _story([cloaking(shot)], te="తెలుగు సారాంశం")
     telugu = [f for f in story if isinstance(f, Paragraph) and "తెలుగు" in f.getPlainText()]
